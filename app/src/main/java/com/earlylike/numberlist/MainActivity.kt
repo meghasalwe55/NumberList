@@ -28,6 +28,7 @@ import java.util.Date
 
 class MainActivity : ComponentActivity() {
     private var allowed by mutableStateOf(false)
+    private var running by mutableStateOf(false)
     private val photo = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES
         else Manifest.permission.READ_EXTERNAL_STORAGE
     private val ask = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { start() }
@@ -49,7 +50,18 @@ class MainActivity : ComponentActivity() {
 
     private fun start() {
         allowed = checkSelfPermission(photo) == PackageManager.PERMISSION_GRANTED
-        if (allowed) startForegroundService(Intent(this, WatchService::class.java))
+        running = Store.prefs(this).getBoolean("on", false)
+        if (allowed && running) startForegroundService(Intent(this, WatchService::class.java))
+    }
+
+    private fun toggle() {
+        val on = !running
+        val edit = Store.prefs(this).edit().putBoolean("on", on)
+        // Screenshots taken while stopped are not read.
+        if (on) edit.putLong("since", System.currentTimeMillis() / 1000)
+        edit.apply()
+        if (!on) stopService(Intent(this, WatchService::class.java))
+        start()
     }
 
     private fun chat(number: String) {
@@ -75,6 +87,15 @@ class MainActivity : ComponentActivity() {
                 TextButton(onClick = {
                     startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
                 }) { Text("Open settings") }
+            }
+            if (allowed) {
+                Button(onClick = { toggle() }, modifier = Modifier.fillMaxWidth().height(56.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor =
+                        if (running) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)) {
+                    Text(if (running) "Stop" else "Start", fontSize = 18.sp)
+                }
+                Text(if (running) "Watching for screenshots" else "Stopped. Tap Start to save numbers.",
+                    modifier = Modifier.padding(vertical = 8.dp))
             }
             OutlinedTextField(query, { query = it }, label = { Text("Search number") }, singleLine = true,
                 shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
