@@ -9,6 +9,8 @@ import android.os.Bundle
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.widget.Toast
+import java.text.DateFormat
+import java.util.Date
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -58,6 +60,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Store.load(this)
+        if (Store.items.isNotEmpty()) Store.backup(this)
         if (savedInstanceState == null) shared(intent)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFFFFB3F4), surface = Color(0xFF2C2833))) {
@@ -104,7 +107,7 @@ class MainActivity : ComponentActivity() {
     private fun chat(e: Entry) {
         val text = Uri.encode(Store.prefs(this).getString("msg", ""))
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/91${e.number}?text=$text"))) }
-            .onSuccess { Store.put(this, e.copy(status = 1)) }
+            .onSuccess { Store.put(this, e.copy(status = 1, at = System.currentTimeMillis())) }
     }
 
     @Composable
@@ -174,7 +177,7 @@ class MainActivity : ComponentActivity() {
             items(shown, key = { it.number }) { e ->
                 Glass(Modifier.fillMaxWidth()) {
                     Text("+91 ${e.number.take(5)} ${e.number.drop(5)}", fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                    Text(listOf(e.name, e.note, labels.getOrElse(e.status) { "New" }).filter { it.isNotBlank() }.joinToString(", "), fontSize = 13.sp)
+                    Text(listOf(e.name, e.note, if (e.status == 1 && e.at > 0) "Contacted on " + DateFormat.getDateInstance().format(Date(e.at)) else labels.getOrElse(e.status) { "New" }).filter { it.isNotBlank() }.joinToString(", "), fontSize = 13.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Pill("WhatsApp", Modifier.weight(1f), green) { chat(e) }
                         Pill("Details", Modifier.weight(1f)) { editing = e }
@@ -229,7 +232,7 @@ class MainActivity : ComponentActivity() {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(msg, { msg = it }, label = { Text("WhatsApp message") })
                     Pill("Export CSV", Modifier.fillMaxWidth()) { export.launch("numbers.csv") }
-                    Pill("Import CSV", Modifier.fillMaxWidth()) { import.launch(arrayOf("*/*")) }
+                    Pill("Restore list", Modifier.fillMaxWidth()) { import.launch(arrayOf("*/*")) }
                     Pill("Battery help: open app settings", Modifier.fillMaxWidth()) {
                         open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
                     }
