@@ -81,15 +81,15 @@ class GuardService : Service(), SensorEventListener {
     private fun check() {
         val now = SystemClock.elapsedRealtime()
         val call = audio.mode != AudioManager.MODE_NORMAL && Store.prefs(this).getBoolean("calls", true)
-        charging = plugged()
+        charging = plugged() || Store.prefs(this).getBoolean("nocharger", false)
         when (state) {
             Guard.SETTLING -> if (call) state = Guard.CALL
-                else if (!plugged()) stillSince = now
+                else if (!charging) stillSince = now
                 else if (now - stillSince > 5000) {
                     state = Guard.ARMED
                     ToneGenerator(AudioManager.STREAM_MUSIC, 100).startTone(ToneGenerator.TONE_PROP_ACK, 300)
                 }
-            Guard.ARMED -> if (call) state = Guard.CALL else if (!plugged()) warn()
+            Guard.ARMED -> if (call) state = Guard.CALL else if (!charging) warn()
             Guard.CALL -> if (!call) settle()
             Guard.WARNING -> if (now - warnedAt >= 4000) alarm()
                 else beep?.startTone(ToneGenerator.TONE_PROP_BEEP, 150)

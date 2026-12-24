@@ -63,14 +63,15 @@ class GuardActivity : ComponentActivity() {
         var saved by remember { mutableStateOf(prefs.getString("pin", "") ?: "") }
         var pin by remember { mutableStateOf("") }
         var calls by remember { mutableStateOf(prefs.getBoolean("calls", true)) }
+        var free by remember { mutableStateOf(prefs.getBoolean("nocharger", false)) }
         var count by remember { mutableIntStateOf(3) }
         val alert = state == Guard.WARNING || state == Guard.SIREN
         LaunchedEffect(alert) { if (alert) { starting = false; finger() } }
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
             Text("Charge Guard", fontSize = 30.sp, fontWeight = FontWeight.Black)
             Text(when (state) {
-                Guard.OFF -> "Plug in the charger, then tap Start"
-                Guard.SETTLING -> if (GuardService.charging) "Keep the phone still on charge" else "Connect the charger. Guard is NOT on yet."
+                Guard.OFF -> if (free) "Put the phone down, then tap Start" else "Plug in the charger, then tap Start"
+                Guard.SETTLING -> if (GuardService.charging) "Keep the phone still" else "Connect the charger. Guard is NOT on yet."
                 Guard.ARMED -> "Guard is on"
                 Guard.WARNING -> "Enter PIN or use fingerprint now!"
                 Guard.SIREN -> "Alarm! Enter PIN to stop"
@@ -99,6 +100,10 @@ class GuardActivity : ComponentActivity() {
                 }, modifier = Modifier.size(220.dp), shape = CircleShape, colors = ButtonDefaults.buttonColors(
                     containerColor = if (state == Guard.OFF) Color(0xFF2F7D5F) else Color(0xFFB03052), contentColor = Color.White)) {
                     Text(if (state == Guard.OFF) "Start" else "Stop", fontSize = 40.sp, fontWeight = FontWeight.Bold)
+                }
+                if (state == Guard.OFF) Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Work without charger  ")
+                    Switch(free, { free = it; prefs.edit().putBoolean("nocharger", it).apply() })
                 }
                 if (state == Guard.OFF) TextButton({
                     startForegroundService(Intent(this@GuardActivity, GuardService::class.java).putExtra("test", true))
