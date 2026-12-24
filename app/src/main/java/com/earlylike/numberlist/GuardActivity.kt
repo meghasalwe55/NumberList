@@ -70,7 +70,7 @@ class GuardActivity : ComponentActivity() {
             Text("Charge Guard", fontSize = 30.sp, fontWeight = FontWeight.Black)
             Text(when (state) {
                 Guard.OFF -> "Plug in the charger, then tap Start"
-                Guard.SETTLING -> "Keep the phone still on charge"
+                Guard.SETTLING -> if (GuardService.charging) "Keep the phone still on charge" else "Connect the charger. Guard is NOT on yet."
                 Guard.ARMED -> "Guard is on"
                 Guard.WARNING -> "Enter PIN or use fingerprint now!"
                 Guard.SIREN -> "Alarm! Enter PIN to stop"
@@ -100,6 +100,9 @@ class GuardActivity : ComponentActivity() {
                     containerColor = if (state == Guard.OFF) Color(0xFF2F7D5F) else Color(0xFFB03052), contentColor = Color.White)) {
                     Text(if (state == Guard.OFF) "Start" else "Stop", fontSize = 40.sp, fontWeight = FontWeight.Bold)
                 }
+                if (state == Guard.OFF) TextButton({
+                    startForegroundService(Intent(this@GuardActivity, GuardService::class.java).putExtra("test", true))
+                }) { Text("Test siren") }
                 if (state == Guard.OFF) Row(Modifier.padding(top = 24.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Allow calls without PIN  ")
                     Switch(calls, { calls = it; prefs.edit().putBoolean("calls", it).apply() })

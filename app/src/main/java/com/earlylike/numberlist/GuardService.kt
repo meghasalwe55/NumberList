@@ -23,7 +23,7 @@ class LockService : AccessibilityService() {
 }
 
 class GuardService : Service(), SensorEventListener {
-    companion object { var state by mutableStateOf(Guard.OFF) }
+    companion object { var state by mutableStateOf(Guard.OFF); var charging by mutableStateOf(true) }
 
     private val handler = Handler(Looper.getMainLooper())
     private val audio by lazy { getSystemService(AudioManager::class.java) }
@@ -68,7 +68,10 @@ class GuardService : Service(), SensorEventListener {
         handler.post(tick)
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.getBooleanExtra("test", false) == true && state != Guard.SIREN) alarm()
+        return START_STICKY
+    }
 
     private fun plugged() = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         ?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
@@ -78,10 +81,14 @@ class GuardService : Service(), SensorEventListener {
     private fun check() {
         val now = SystemClock.elapsedRealtime()
         val call = audio.mode != AudioManager.MODE_NORMAL && Store.prefs(this).getBoolean("calls", true)
+        charging = plugged()
         when (state) {
             Guard.SETTLING -> if (call) state = Guard.CALL
                 else if (!plugged()) stillSince = now
-                else if (now - stillSince > 5000) state = Guard.ARMED
+                else if (now - stillSince > 5000) {
+                    state = Guard.ARMED
+                    ToneGenerator(AudioManager.STREAM_MUSIC, 100).startTone(ToneGenerator.TONE_PROP_ACK, 300)
+                }
             Guard.ARMED -> if (call) state = Guard.CALL else if (!plugged()) warn()
             Guard.CALL -> if (!call) settle()
             Guard.WARNING -> if (now - warnedAt >= 4000) alarm()
