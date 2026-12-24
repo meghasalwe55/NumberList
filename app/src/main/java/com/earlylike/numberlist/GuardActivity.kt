@@ -13,6 +13,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -30,9 +35,93 @@ class GuardActivity : ComponentActivity() {
     private var starting by mutableStateOf(false)
     private var asking by mutableStateOf(false)
 
+    private val camera = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {
+        Store.prefs(this).edit().putBoolean("photo", it).apply(); photoOn = it
+    }
+    private var photoOn by mutableStateOf(false)
+
+    private fun tile(i: Intent) {
+        if (i.getBooleanExtra("start", false) && LockService.instance != null && GuardService.state == Guard.OFF &&
+            Store.prefs(this).getString("pin", "")!!.length == 4) starting = true
+    }
+
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); tile(intent) }
+
+    @Suppress("DEPRECATION")
+    private fun snap() {
+        if (!Store.prefs(this).getBoolean("photo", false)) return
+        runCatching {
+            val info = android.hardware.Camera.CameraInfo()
+            val id = (0 until android.hardware.Camera.getNumberOfCameras()).first {
+                android.hardware.Camera.getCameraInfo(it, info); info.facing == android.hardware.Camera.CameraInfo.CAMERA_FACING_FRONT
+            }
+            val cam = android.hardware.Camera.open(id)
+            runCatching {
+                cam.parameters = cam.parameters.apply { setRotation(info.orientation) }
+                cam.setPreviewTexture(android.graphics.SurfaceTexture(10))
+                cam.startPreview()
+                Handler(Looper.getMainLooper()).postDelayed({
+                    runCatching { cam.takePicture(null, null) { data, c -> java.io.File(filesDir, "intruder.jpg").writeBytes(data); c.release() } }
+                        .onFailure { cam.release() }
+                }, 700)
+            }.onFailure { cam.release() }
+        }
+    }
+
+    @Composable
+    private fun Option(text: String, key: String, default: Boolean) {
+        var on by remember { mutableStateOf(Store.prefs(this).getBoolean(key, default)) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(text, Modifier.weight(1f))
+            Switch(on, { on = it; Store.prefs(this@GuardActivity).edit().putBoolean(key, it).apply() })
+        }
+    }
+
+    @Composable
+    private fun Extras(changePin: () -> Unit) {
+        val prefs = Store.prefs(this)
+        var level by remember { mutableIntStateOf(prefs.getInt("level", 1)) }
+        var off by remember { mutableIntStateOf(prefs.getInt("off", -1)) }
+        var history by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { photoOn = prefs.getBoolean("photo", false) }
+        Column(Modifier.padding(top = 20.dp).fillMaxWidth().background(Color(0x1FFFFFFF), RoundedCornerShape(24.dp)).padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Option("Pocket mode", "pocket", false)
+            Option("Work without charger", "nocharger", false)
+            Option("Allow calls without PIN", "calls", true)
+            Option("Battery full chime", "full", true)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Intruder photo", Modifier.weight(1f))
+                Switch(photoOn, {
+                    if (it) camera.launch(android.Manifest.permission.CAMERA)
+                    else { prefs.edit().putBoolean("photo", false).apply(); photoOn = false }
+                })
+            }
+            TextButton({ level = (level + 1) % 3; prefs.edit().putInt("level", level).apply() }) {
+                Text("Sensitivity: ${listOf("Low", "Medium", "High")[level]}")
+            }
+            TextButton({
+                android.app.TimePickerDialog(this@GuardActivity, { _, h, m -> off = h * 60 + m; prefs.edit().putInt("off", off).apply() }, 6, 0, false).show()
+            }) { Text(if (off < 0) "Set auto off time" else "Auto off at %02d:%02d".format(off / 60, off % 60)) }
+            if (off >= 0) TextButton({ off = -1; prefs.edit().remove("off").apply() }) { Text("Remove auto off") }
+            TextButton({ history = true }) { Text("Alarm history") }
+            TextButton(changePin) { Text("Change PIN") }
+        }
+        if (history) AlertDialog(onDismissRequest = { history = false }, title = { Text("Alarm history") },
+            confirmButton = { TextButton({ history = false }) { Text("Close") } },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    val photo = remember { android.graphics.BitmapFactory.decodeFile(java.io.File(filesDir, "intruder.jpg").path) }
+                    if (photo != null) { Text("Last wrong PIN photo"); Image(photo.asImageBitmap(), "Intruder", Modifier.size(200.dp)) }
+                    Text(prefs.getString("history", "")!!.ifBlank { "Nothing yet" })
+                }
+            })
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
+        if (savedInstanceState == null) tile(intent)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFFFFB3F4))) {
                 Surface(color = Color(0xFF1E1A23), contentColor = Color.White) { Screen() }
@@ -60,36 +149,36 @@ class GuardActivity : ComponentActivity() {
     private fun Screen() {
         val state = GuardService.state
         val prefs = Store.prefs(this)
+        var old by remember { mutableStateOf(false) }
         var saved by remember { mutableStateOf(prefs.getString("pin", "") ?: "") }
         var pin by remember { mutableStateOf("") }
-        var calls by remember { mutableStateOf(prefs.getBoolean("calls", true)) }
-        var free by remember { mutableStateOf(prefs.getBoolean("nocharger", false)) }
         var count by remember { mutableIntStateOf(3) }
         val alert = state == Guard.WARNING || state == Guard.SIREN
         LaunchedEffect(alert) { if (alert) { starting = false; finger() } }
-        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
             Text("Charge Guard", fontSize = 30.sp, fontWeight = FontWeight.Black)
             Text(when (state) {
-                Guard.OFF -> if (free) "Put the phone down, then tap Start" else "Plug in the charger, then tap Start"
-                Guard.SETTLING -> if (GuardService.charging) "Keep the phone still" else "Connect the charger. Guard is NOT on yet."
+                Guard.OFF -> "Tap Start when you are ready"
+                Guard.SETTLING -> if (GuardService.charging) "Keep the phone still" else if (prefs.getBoolean("pocket", false)) "Put the phone in your pocket" else "Connect the charger. Guard is NOT on yet."
                 Guard.ARMED -> "Guard is on"
                 Guard.WARNING -> "Enter PIN or use fingerprint now!"
                 Guard.SIREN -> "Alarm! Enter PIN to stop"
                 Guard.CALL -> "On a call, guard is paused"
             }, textAlign = TextAlign.Center)
             Spacer(Modifier.height(24.dp))
-            if (saved.length < 4 || alert || asking) {
+            if (saved.length < 4 || alert || asking || old) {
                 OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(4) }, singleLine = true,
-                    label = { Text(if (saved.length < 4) "Set a 4 digit PIN" else "PIN") },
+                    label = { Text(if (saved.length < 4) "Set a 4 digit PIN" else if (old) "Old PIN" else "PIN") },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
                 Button(enabled = pin.length == 4, onClick = {
                     if (saved.length < 4) { prefs.edit().putString("pin", pin).apply(); saved = pin }
-                    else if (pin == saved) disarm()
+                    else if (pin == saved) { if (old && !alert) { saved = ""; old = false } else disarm() }
+                    else if (alert) { snap(); Toast.makeText(this@GuardActivity, "Wrong PIN", Toast.LENGTH_SHORT).show() }
                     else Toast.makeText(this@GuardActivity, "Wrong PIN", Toast.LENGTH_SHORT).show()
                     pin = ""
-                }) { Text(if (saved.length < 4) "Save PIN" else "Stop") }
-                if (saved.length == 4) TextButton({ finger() }) { Text("Use fingerprint") }
+                }) { Text(if (saved.length < 4) "Save PIN" else "OK") }
+                if (saved.length == 4 && !old) TextButton({ finger() }) { Text("Use fingerprint") }
             } else {
                 Button(onClick = {
                     if (state != Guard.OFF) { asking = true; finger() }
@@ -101,17 +190,10 @@ class GuardActivity : ComponentActivity() {
                     containerColor = if (state == Guard.OFF) Color(0xFF2F7D5F) else Color(0xFFB03052), contentColor = Color.White)) {
                     Text(if (state == Guard.OFF) "Start" else "Stop", fontSize = 40.sp, fontWeight = FontWeight.Bold)
                 }
-                if (state == Guard.OFF) Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Work without charger  ")
-                    Switch(free, { free = it; prefs.edit().putBoolean("nocharger", it).apply() })
-                }
                 if (state == Guard.OFF) TextButton({
                     startForegroundService(Intent(this@GuardActivity, GuardService::class.java).putExtra("test", true))
                 }) { Text("Test siren") }
-                if (state == Guard.OFF) Row(Modifier.padding(top = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Allow calls without PIN  ")
-                    Switch(calls, { calls = it; prefs.edit().putBoolean("calls", it).apply() })
-                }
+                if (state == Guard.OFF) Extras { old = true }
             }
         }
         if (starting) {

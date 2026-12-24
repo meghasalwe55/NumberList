@@ -34,6 +34,11 @@ class GuardService : Service(), SensorEventListener {
     private var siren: AudioTrack? = null
     private var beep: ToneGenerator? = null
     private var ticks = 0
+    private var near = false
+    private var full = false
+    private var offAt = 0L
+    private val chime by lazy { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 100) }
+    private fun pocket() = Store.prefs(this).getBoolean("pocket", false)
 
     private val unlocked = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
@@ -63,6 +68,13 @@ class GuardService : Service(), SensorEventListener {
         val sensors = getSystemService(SensorManager::class.java)
         sensors.registerListener(this, sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER), SensorManager.SENSOR_DELAY_UI)
         registerReceiver(unlocked, IntentFilter(Intent.ACTION_USER_PRESENT))
+        sensors.getDefaultSensor(Sensor.TYPE_PROXIMITY)?.let { sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
+        val at = Store.prefs(this).getInt("off", -1)
+        if (at >= 0) offAt = java.util.Calendar.getInstance().run {
+            set(java.util.Calendar.HOUR_OF_DAY, at / 60); set(java.util.Calendar.MINUTE, at % 60); set(java.util.Calendar.SECOND, 0)
+            if (timeInMillis <= System.currentTimeMillis()) add(java.util.Calendar.DATE, 1)
+            timeInMillis
+        }
         state = Guard.SETTLING
         stillSince = SystemClock.elapsedRealtime()
         handler.post(tick)
@@ -81,15 +93,17 @@ class GuardService : Service(), SensorEventListener {
     private fun check() {
         val now = SystemClock.elapsedRealtime()
         val call = audio.mode != AudioManager.MODE_NORMAL && Store.prefs(this).getBoolean("calls", true)
-        charging = plugged() || Store.prefs(this).getBoolean("nocharger", false)
+        charging = if (pocket()) near else plugged() || Store.prefs(this).getBoolean("nocharger", false)
+        battery()
+        if (offAt > 0 && System.currentTimeMillis() >= offAt && state != Guard.WARNING && state != Guard.SIREN) stopSelf()
         when (state) {
             Guard.SETTLING -> if (call) state = Guard.CALL
                 else if (!charging) stillSince = now
                 else if (now - stillSince > 5000) {
                     state = Guard.ARMED
-                    ToneGenerator(AudioManager.STREAM_MUSIC, 100).startTone(ToneGenerator.TONE_PROP_ACK, 300)
+                    chime.startTone(ToneGenerator.TONE_PROP_ACK, 300)
                 }
-            Guard.ARMED -> if (call) state = Guard.CALL else if (!charging) warn()
+            Guard.ARMED -> if (call) state = Guard.CALL else if (!charging) warn(if (pocket()) "Taken from pocket" else "Charger removed")
             Guard.CALL -> if (!call) settle()
             Guard.WARNING -> if (now - warnedAt >= 4000) alarm()
                 else beep?.startTone(ToneGenerator.TONE_PROP_BEEP, 150)
@@ -103,10 +117,12 @@ class GuardService : Service(), SensorEventListener {
     }
 
     override fun onSensorChanged(e: SensorEvent) {
+        if (e.sensor.type == Sensor.TYPE_PROXIMITY) { near = e.values[0] < minOf(e.sensor.maximumRange, 5f); return }
+        if (pocket()) return
         val base = ref ?: e.values.clone().also { ref = it }
         val moved = sqrt((0..2).sumOf { (e.values[it] - base[it]).toDouble().pow(2) })
         if (state == Guard.SETTLING && moved > 0.6) { ref = e.values.clone(); stillSince = SystemClock.elapsedRealtime() }
-        if (state == Guard.ARMED && moved > 1.3 && audio.mode == AudioManager.MODE_NORMAL) warn()
+        if (state == Guard.ARMED && moved > floatArrayOf(2.5f, 1.3f, 0.7f)[Store.prefs(this).getInt("level", 1)] && audio.mode == AudioManager.MODE_NORMAL) warn("Phone moved")
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
@@ -115,7 +131,20 @@ class GuardService : Service(), SensorEventListener {
         startActivity(Intent(this, GuardActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    private fun warn() {
+    private fun battery() {
+        if (!plugged()) { full = false; return }
+        val status = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.getIntExtra(BatteryManager.EXTRA_STATUS, 0)
+        if (full || status != BatteryManager.BATTERY_STATUS_FULL || !Store.prefs(this).getBoolean("full", true)) return
+        full = true
+        repeat(3) { handler.postDelayed({ chime.startTone(ToneGenerator.TONE_PROP_ACK, 500) }, it * 1200L) }
+        getSystemService(NotificationManager::class.java).notify(4, Notification.Builder(this, "guard")
+            .setSmallIcon(android.R.drawable.ic_lock_idle_charging).setContentTitle("Battery full, remove the charger").build())
+    }
+
+    private fun warn(reason: String) {
+        val p = Store.prefs(this)
+        val line = java.text.DateFormat.getDateTimeInstance().format(java.util.Date()) + "  " + reason
+        p.edit().putString("history", (listOf(line) + p.getString("history", "")!!.lines()).take(30).joinToString("\n")).apply()
         state = Guard.WARNING
         warnedAt = SystemClock.elapsedRealtime()
         beep = ToneGenerator(AudioManager.STREAM_ALARM, 100)
@@ -152,7 +181,8 @@ class GuardService : Service(), SensorEventListener {
     }
 
     override fun onDestroy() {
-        handler.removeCallbacks(tick)
+        handler.removeCallbacksAndMessages(null)
+        chime.release()
         getSystemService(SensorManager::class.java).unregisterListener(this)
         unregisterReceiver(unlocked)
         siren?.release(); beep?.release(); torch(false)
