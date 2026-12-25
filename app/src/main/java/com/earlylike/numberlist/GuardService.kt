@@ -55,9 +55,9 @@ class GuardService : Service(), SensorEventListener {
     override fun onCreate() {
         super.onCreate()
         getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(NotificationChannel("guard", "Charge Guard", NotificationManager.IMPORTANCE_LOW))
+            .createNotificationChannel(NotificationChannel("guard", "Mobile Guard", NotificationManager.IMPORTANCE_LOW))
         startForeground(3, Notification.Builder(this, "guard").setSmallIcon(android.R.drawable.ic_lock_lock)
-            .setContentTitle("Charge Guard is on")
+            .setContentTitle("Mobile Guard is on")
             .setContentIntent(PendingIntent.getActivity(this, 1, Intent(this, GuardActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
             .build())
         wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "numbercapture:guard")

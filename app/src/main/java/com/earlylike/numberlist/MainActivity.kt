@@ -160,7 +160,6 @@ class MainActivity : ComponentActivity() {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Pill("Scan image", Modifier.weight(1f)) { pick.launch("image/*") }
                     Pill("Settings", Modifier.weight(1f)) { settings = true }
-                    Pill("Charge Guard", Modifier.weight(1f)) { startActivity(Intent(this@MainActivity, GuardActivity::class.java)) }
                 }
             }
             item {

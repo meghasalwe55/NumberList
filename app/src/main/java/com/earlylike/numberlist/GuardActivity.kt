@@ -78,7 +78,7 @@ class GuardActivity : ComponentActivity() {
 
     private fun finger() {
         if (Build.VERSION.SDK_INT < 28) return
-        BiometricPrompt.Builder(this).setTitle("Stop Charge Guard")
+        BiometricPrompt.Builder(this).setTitle("Stop Mobile Guard")
             .setNegativeButton("Use PIN", mainExecutor) { _, _ -> }.build()
             .authenticate(CancellationSignal(), mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) = disarm()
@@ -91,11 +91,12 @@ class GuardActivity : ComponentActivity() {
         val prefs = Store.prefs(this)
         var saved by remember { mutableStateOf(prefs.getString("pin", "") ?: "") }
         var pin by remember { mutableStateOf("") }
+        var help by remember { mutableStateOf(false) }
         var count by remember { mutableIntStateOf(3) }
         val alert = state == Guard.WARNING || state == Guard.SIREN
         LaunchedEffect(alert) { if (alert) { starting = false; finger() } }
         Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-            Text("Charge Guard", fontSize = 30.sp, fontWeight = FontWeight.Black)
+            Text("Mobile Guard", fontSize = 30.sp, fontWeight = FontWeight.Black)
             Text(when (state) {
                 Guard.OFF -> "Tap Start when you are ready"
                 Guard.SETTLING -> if (GuardService.charging) "Keep the phone still" else "Connect the charger. Guard is NOT on yet."
@@ -132,8 +133,20 @@ class GuardActivity : ComponentActivity() {
                     startForegroundService(Intent(this@GuardActivity, GuardService::class.java).putExtra("test", true))
                 }) { Text("Test siren") }
                 if (state == Guard.OFF) Extras()
+                if (state == Guard.OFF) TextButton({ help = true }) { Text("How to use") }
             }
         }
+        if (help) AlertDialog(onDismissRequest = { help = false }, title = { Text("How to use") },
+            confirmButton = { TextButton({ help = false }) { Text("OK") } },
+            text = {
+                Text("WHAT IS IT?\nAn alarm that protects your phone when someone moves it or removes the charger.\n\n" +
+                    "HOW TO USE\n1. Set a 4 digit PIN.\n2. Plug in the charger, or turn on Work without charger.\n" +
+                    "3. Tap Start. The first time, turn on Number Capture in Accessibility.\n4. Keep the phone still until the guard is on.\n\n" +
+                    "ABOUT THE SIREN\nAfter a touch, you have 4 seconds to use your PIN or fingerprint. If not, a very loud siren starts. " +
+                    "Tap Test siren to hear it, away from your ear.\n\n" +
+                    "PLEASE NOTE\nSwitching the phone off stops the alarm. Do not leave your phone out of sight.",
+                    Modifier.verticalScroll(rememberScrollState()))
+            })
         if (starting) {
             val fade = remember { Animatable(0f) }
             LaunchedEffect(Unit) {
