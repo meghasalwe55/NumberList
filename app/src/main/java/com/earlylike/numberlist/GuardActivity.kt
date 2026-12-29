@@ -8,9 +8,11 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,8 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,6 +71,29 @@ class GuardActivity : ComponentActivity() {
             Option("Work without charger", "nocharger", true)
             Option("Allow calls without PIN", "calls", true)
             Option("Battery full chime", "full", true)
+        }
+    }
+
+    @Composable
+    private fun PinPad(pin: String, change: (String) -> Unit) {
+        Row(Modifier.padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            repeat(4) { i ->
+                val pink = MaterialTheme.colorScheme.primary
+                Box(Modifier.size(18.dp).background(if (i < pin.length) pink else Color.Transparent, CircleShape)
+                    .border(2.dp, pink, CircleShape))
+            }
+        }
+        listOf("123", "456", "789", " 0<").forEach { row ->
+            Row(Modifier.padding(vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                row.forEach { key ->
+                    if (key == ' ') Spacer(Modifier.size(68.dp))
+                    else Box(Modifier.size(68.dp).clip(CircleShape).background(Color(0xFF322D3D)).clickable {
+                        if (key == '<') change(pin.dropLast(1)) else if (pin.length < 4) change(pin + key)
+                    }, Alignment.Center) {
+                        Text(if (key == '<') "Del" else "$key", fontSize = if (key == '<') 16.sp else 26.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
         }
     }
 
@@ -124,11 +147,14 @@ class GuardActivity : ComponentActivity() {
             }, textAlign = TextAlign.Center)
             Spacer(Modifier.height(24.dp))
             if (saved.length < 4 || alert || asking) {
-                OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(4) }, singleLine = true,
-                    label = { Text(if (saved.length >= 4) "PIN" else if (first.isEmpty()) "Set a 4 digit PIN" else "Confirm PIN") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
-                Button(enabled = pin.length == 4, onClick = {
+                if (saved.length < 4) {
+                    Text(if (first.isEmpty()) "Set your PIN" else "Confirm PIN", fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(if (first.isEmpty()) "Step 1 of 2: enter 4 digits" else "Step 2 of 2: enter it again", fontSize = 13.sp)
+                }
+                PinPad(pin) { pin = it }
+                Button(enabled = pin.length == 4, modifier = Modifier.padding(top = 16.dp).fillMaxWidth().height(56.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2F7D5F), contentColor = Color.White), onClick = {
                     if (saved.length < 4) {
                         if (first.isEmpty()) first = pin
                         else {
