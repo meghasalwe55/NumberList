@@ -13,7 +13,7 @@ import kotlin.math.*
 enum class Guard { OFF, SETTLING, ARMED, WARNING, SIREN, CALL }
 
 class GuardService : Service(), SensorEventListener {
-    companion object { var state by mutableStateOf(Guard.OFF); var charging by mutableStateOf(true) }
+    companion object { var state by mutableStateOf(Guard.OFF); var charging by mutableStateOf(true); var prompt by mutableStateOf(false) }
 
     private val handler = Handler(Looper.getMainLooper())
     private val audio by lazy { getSystemService(AudioManager::class.java) }
@@ -103,6 +103,8 @@ class GuardService : Service(), SensorEventListener {
                         state = Guard.ARMED
                     } else {
                         beeped = true
+                        prompt = true
+                        show()
                         repeat(3) { handler.postDelayed({ if (state == Guard.WARNING) beep?.startTone(ToneGenerator.TONE_PROP_BEEP, 200) }, it * 500L) }
                     }
                 } else if (beeped && now - warnedAt >= 5500) alarm()
@@ -140,8 +142,8 @@ class GuardService : Service(), SensorEventListener {
     }
 
     private fun show() {
-        val open = Intent(this, GuardActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val pending = PendingIntent.getActivity(this, 5, open, PendingIntent.FLAG_IMMUTABLE)
+        val open = Intent(this, GuardActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("alarm", true)
+        val pending = PendingIntent.getActivity(this, 5, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel("alarm", "Alarm screen", NotificationManager.IMPORTANCE_HIGH))
         manager.cancel(5)
@@ -163,9 +165,10 @@ class GuardService : Service(), SensorEventListener {
         state = Guard.WARNING
         warnedAt = SystemClock.elapsedRealtime()
         beeped = false
+        prompt = false
         beep?.release()
         beep = ToneGenerator(AudioManager.STREAM_ALARM, 100)
-        show()
+        wakeScreen()
     }
 
     private fun alarm() {

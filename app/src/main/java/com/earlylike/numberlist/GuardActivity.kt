@@ -61,7 +61,12 @@ class GuardActivity : ComponentActivity() {
             Store.prefs(this).getString("pin", "")!!.length == 4) starting = true
     }
 
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); tile(intent) }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); overLock(intent.getBooleanExtra("alarm", false)); tile(intent) }
+
+    /** Only the alarm may cover the lock screen. */
+    private fun overLock(on: Boolean) {
+        if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(on); setTurnScreenOn(on) }
+    }
 
     @Composable
     private fun Option(icon: String, text: String, key: String, default: Boolean) {
@@ -124,7 +129,7 @@ class GuardActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
+        overLock(intent.getBooleanExtra("alarm", false))
         saved = Store.prefs(this).getString("pin", "") ?: ""
         if (savedInstanceState == null) tile(intent)
         setContent {
@@ -139,7 +144,7 @@ class GuardActivity : ComponentActivity() {
         return if (volume && GuardService.state != Guard.OFF) true else super.onKeyDown(keyCode, event)
     }
 
-    private fun disarm() { stopService(Intent(this, GuardService::class.java)); asking = false }
+    private fun disarm() { overLock(false); stopService(Intent(this, GuardService::class.java)); asking = false }
 
     private fun finger() {
         if (Build.VERSION.SDK_INT < 28) return
@@ -158,7 +163,7 @@ class GuardActivity : ComponentActivity() {
         var pin by remember { mutableStateOf("") }
         var help by remember { mutableStateOf(false) }
         var count by remember { mutableIntStateOf(3) }
-        val alert = state == Guard.WARNING || state == Guard.SIREN
+        val alert = state == Guard.SIREN || (state == Guard.WARNING && GuardService.prompt)
         LaunchedEffect(alert) { if (alert) { starting = false; finger() } }
         Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
             Image(painterResource(R.drawable.guard_header), null, Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
