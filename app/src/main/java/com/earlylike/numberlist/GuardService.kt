@@ -78,7 +78,7 @@ class GuardService : Service(), SensorEventListener {
         battery()
         when (state) {
             Guard.SETTLING -> if (call) state = Guard.CALL
-                else if (!charging) stillSince = now
+                else if (!charging || getSystemService(PowerManager::class.java).isInteractive) stillSince = now
                 else if (now - stillSince > 3000) {
                     state = Guard.ARMED
                     wasPlugged = plugged()
@@ -102,7 +102,7 @@ class GuardService : Service(), SensorEventListener {
     override fun onSensorChanged(e: SensorEvent) {
         val base = ref ?: e.values.clone().also { ref = it }
         val moved = sqrt((0..2).sumOf { (e.values[it] - base[it]).toDouble().pow(2) })
-        if (state == Guard.SETTLING && moved > 0.6) { ref = e.values.clone(); stillSince = SystemClock.elapsedRealtime() }
+        if (state == Guard.SETTLING && moved > 0.4) { ref = e.values.clone(); stillSince = SystemClock.elapsedRealtime() }
         if (state == Guard.ARMED && moved > 1.3 && audio.mode == AudioManager.MODE_NORMAL) warn()
     }
 

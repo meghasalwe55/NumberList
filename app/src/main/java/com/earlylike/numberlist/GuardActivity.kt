@@ -96,8 +96,8 @@ class GuardActivity : ComponentActivity() {
         Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
             Text("Mobile Guard", fontSize = 30.sp, fontWeight = FontWeight.Black)
             Text(when (state) {
-                Guard.OFF -> "Tap Start, then put the phone down"
-                Guard.SETTLING -> if (GuardService.charging) "Keep the phone still" else "Connect the charger. Guard is NOT on yet."
+                Guard.OFF -> "Tap Start, press power, put the phone down"
+                Guard.SETTLING -> if (GuardService.charging) "Screen off and phone down: then 3 beeps" else "Connect the charger. Guard is NOT on yet."
                 Guard.ARMED -> "Guard is on"
                 Guard.WARNING -> "Enter PIN or use fingerprint now!"
                 Guard.SIREN -> "Alarm! Enter PIN to stop"
@@ -136,7 +136,7 @@ class GuardActivity : ComponentActivity() {
             text = {
                 Text("WHAT IS IT?\nAn alarm that protects your phone when someone moves it or removes the charger.\n\n" +
                     "HOW TO USE\n1. Set a 4 digit PIN.\n2. Plug in the charger, or turn on Work without charger.\n" +
-                    "3. Tap Start and put the phone down.\n4. Keep it still until you hear 3 beeps.\n\n" +
+                    "3. Tap Start and press the power button.\n4. Put the phone down. You hear 3 beeps when the guard is on.\n\n" +
                     "ABOUT THE SIREN\nAfter a touch, you have 4 seconds to use your PIN or fingerprint. If not, a very loud siren starts. " +
                     "Tap Test siren to hear it, away from your ear.\n\n" +
                     "PLEASE NOTE\nSwitching the phone off stops the alarm. Do not leave your phone out of sight.",
@@ -149,7 +149,7 @@ class GuardActivity : ComponentActivity() {
                 starting = false
             }
             Box(Modifier.fillMaxSize().background(Color(0xFF2C2833)), Alignment.Center) {
-                Text("Put the phone down now\n\nWait for 3 beeps\n${maxOf(count, 1)}", fontSize = 28.sp, textAlign = TextAlign.Center)
+                Text("Press the power button\n\nThen put the phone down\n${maxOf(count, 1)}", fontSize = 28.sp, textAlign = TextAlign.Center)
             }
         }
     }
