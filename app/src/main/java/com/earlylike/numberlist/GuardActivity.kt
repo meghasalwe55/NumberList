@@ -80,6 +80,18 @@ class GuardActivity : ComponentActivity() {
     }
 
     @Composable
+    private fun Seconds(text: String, key: String, default: Int, range: IntRange) {
+        var value by remember { mutableIntStateOf(Store.prefs(this).getInt(key, default)) }
+        fun set(v: Int) { value = v.coerceIn(range); Store.prefs(this).edit().putInt(key, value).apply() }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(text, Modifier.weight(1f), fontSize = 14.sp)
+            TextButton({ set(value - 1) }) { Text("−", fontSize = 26.sp) }
+            Text("$value s", fontWeight = FontWeight.Bold)
+            TextButton({ set(value + 1) }) { Text("+", fontSize = 24.sp) }
+        }
+    }
+
+    @Composable
     private fun Extras() {
         Column(Modifier.padding(top = 8.dp).fillMaxWidth().background(Color(0xFF131F38), RoundedCornerShape(24.dp))
             .border(2.dp, gold, RoundedCornerShape(24.dp)).padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -90,6 +102,10 @@ class GuardActivity : ComponentActivity() {
             Option("🔋", "Battery full chime", "full", true)
             HorizontalDivider(color = Color(0x33FFFFFF))
             Option("🔁", "Turn on again automatically", "again", true)
+            HorizontalDivider(color = Color(0x33FFFFFF))
+            Seconds("Still time after Start", "tStart", 3, 1..60)
+            Seconds("Still time to turn on again", "tAgain", 10, 3..120)
+            Seconds("Silent time after pickup", "tSilent", 4, 0..30)
         }
     }
 
@@ -241,7 +257,7 @@ class GuardActivity : ComponentActivity() {
                 Text("WHAT IS IT?\nAn alarm that protects your phone when someone moves it or removes the charger.\n\n" +
                     "HOW TO USE\n1. Set a 4 digit PIN.\n2. Plug in the charger, or turn on Work without charger.\n" +
                     "3. Tap Start and press the power button.\n4. Put the phone down. You hear 3 beeps when the guard is on.\n\n" +
-                    "ABOUT THE SIREN\nWhen the phone is picked up, it stays silent for 4 seconds, then gives 3 beeps. Use your PIN or fingerprint, or a very loud siren starts. Put it back flat and still within 4 seconds to cancel. " +
+                    "ABOUT THE SIREN\nWhen the phone is picked up, it stays silent for the time you choose (4 seconds at first), then gives 3 beeps. Use your PIN or fingerprint, or a very loud siren starts. Put it back flat and still within that time to cancel. " +
                     "Tap Test siren to hear it, away from your ear.\n\n" +
                     "PLEASE NOTE\nSwitching the phone off stops the alarm. Do not leave your phone out of sight.",
                     Modifier.verticalScroll(rememberScrollState()))

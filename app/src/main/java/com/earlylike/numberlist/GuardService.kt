@@ -79,6 +79,8 @@ class GuardService : Service(), SensorEventListener {
     private fun plugged() = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         ?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
 
+    private fun secs(key: String, default: Int) = Store.prefs(this).getInt(key, default)
+
     private fun settle() { state = Guard.SETTLING; ref = null; stillSince = SystemClock.elapsedRealtime() }
 
     private fun check() {
@@ -90,7 +92,7 @@ class GuardService : Service(), SensorEventListener {
             Guard.SETTLING -> if (call) state = Guard.CALL
                 else if (!charging || getSystemService(PowerManager::class.java).isInteractive) stillSince = now
                 else if (again && abs(z) < 9f) stillSince = now
-                else if (now - stillSince > (if (again) 10000 else 3000)) {
+                else if (now - stillSince > 1000L * (if (again) secs("tAgain", 10) else secs("tStart", 3))) {
                     state = Guard.ARMED
                     wasPlugged = plugged()
                     val beeper = ToneGenerator(AudioManager.STREAM_ALARM, 100)
@@ -99,7 +101,7 @@ class GuardService : Service(), SensorEventListener {
                 }
             Guard.ARMED -> if (call) state = Guard.CALL else if (!charging || (wasPlugged && !plugged())) { byMotion = false; warn() }
             Guard.CALL -> if (!call) settle()
-            Guard.WARNING -> if (!beeped && now - warnedAt >= 4000) {
+            Guard.WARNING -> if (!beeped && now - warnedAt >= 1000L * secs("tSilent", 4)) {
                     // Put back: moved only, now lying flat and still. Cancel without a sound.
                     val unplugged = wasPlugged && !plugged()
                     if (byMotion && !unplugged && now - calmSince >= 1000 && abs(calmRef[2]) > 9f) {
@@ -112,7 +114,7 @@ class GuardService : Service(), SensorEventListener {
                         show()
                         repeat(3) { handler.postDelayed({ if (state == Guard.WARNING) beep?.startTone(ToneGenerator.TONE_PROP_BEEP, 200) }, it * 500L) }
                     }
-                } else if (beeped && now - warnedAt >= 5500) alarm()
+                } else if (beeped && now - warnedAt >= 1000L * secs("tSilent", 4) + 1500) alarm()
             Guard.SIREN -> {
                 audio.setStreamVolume(AudioManager.STREAM_ALARM, audio.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
                 if (bluetooth != null) audio.setStreamVolume(AudioManager.STREAM_MUSIC, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0)
@@ -164,7 +166,7 @@ class GuardService : Service(), SensorEventListener {
     @Suppress("DEPRECATION")
     private fun wakeScreen() {
         getSystemService(PowerManager::class.java).newWakeLock(
-            PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "numbercapture:screen").acquire(8000)
+            PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "numbercapture:screen").acquire(1000L * secs("tSilent", 4) + 4000)
     }
 
     /** The owner unlocked: stop the noise, then wait to turn on again unless that is switched off. */
