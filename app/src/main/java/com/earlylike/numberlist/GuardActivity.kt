@@ -3,12 +3,10 @@ package com.earlylike.numberlist
 import android.content.Intent
 import android.hardware.biometrics.BiometricPrompt
 import android.os.*
-import android.provider.Settings
 import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -34,7 +32,7 @@ class GuardActivity : ComponentActivity() {
     private var asking by mutableStateOf(false)
 
     private fun tile(i: Intent) {
-        if (i.getBooleanExtra("start", false) && LockService.instance != null && GuardService.state == Guard.OFF &&
+        if (i.getBooleanExtra("start", false) && GuardService.state == Guard.OFF &&
             Store.prefs(this).getString("pin", "")!!.length == 4) starting = true
     }
 
@@ -52,7 +50,7 @@ class GuardActivity : ComponentActivity() {
     @Composable
     private fun Extras() {
         Column(Modifier.padding(top = 20.dp).fillMaxWidth().background(Color(0x1FFFFFFF), RoundedCornerShape(24.dp)).padding(16.dp)) {
-            Option("Work without charger", "nocharger", false)
+            Option("Work without charger", "nocharger", true)
             Option("Allow calls without PIN", "calls", true)
             Option("Battery full chime", "full", true)
         }
@@ -98,7 +96,7 @@ class GuardActivity : ComponentActivity() {
         Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
             Text("Mobile Guard", fontSize = 30.sp, fontWeight = FontWeight.Black)
             Text(when (state) {
-                Guard.OFF -> "Tap Start when you are ready"
+                Guard.OFF -> "Tap Start, then put the phone down"
                 Guard.SETTLING -> if (GuardService.charging) "Keep the phone still" else "Connect the charger. Guard is NOT on yet."
                 Guard.ARMED -> "Guard is on"
                 Guard.WARNING -> "Enter PIN or use fingerprint now!"
@@ -121,10 +119,7 @@ class GuardActivity : ComponentActivity() {
             } else {
                 Button(onClick = {
                     if (state != Guard.OFF) { asking = true; finger() }
-                    else if (LockService.instance == null) {
-                        Toast.makeText(this@GuardActivity, "Turn on Number Capture in Accessibility", Toast.LENGTH_LONG).show()
-                        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                    } else { count = 3; starting = true }
+                    else { count = 3; starting = true }
                 }, modifier = Modifier.size(220.dp), shape = CircleShape, colors = ButtonDefaults.buttonColors(
                     containerColor = if (state == Guard.OFF) Color(0xFF2F7D5F) else Color(0xFFB03052), contentColor = Color.White)) {
                     Text(if (state == Guard.OFF) "Start" else "Stop", fontSize = 40.sp, fontWeight = FontWeight.Bold)
@@ -141,26 +136,20 @@ class GuardActivity : ComponentActivity() {
             text = {
                 Text("WHAT IS IT?\nAn alarm that protects your phone when someone moves it or removes the charger.\n\n" +
                     "HOW TO USE\n1. Set a 4 digit PIN.\n2. Plug in the charger, or turn on Work without charger.\n" +
-                    "3. Tap Start. The first time, turn on Number Capture in Accessibility.\n4. Keep the phone still until the guard is on.\n\n" +
+                    "3. Tap Start and put the phone down.\n4. Keep it still until you hear 3 beeps.\n\n" +
                     "ABOUT THE SIREN\nAfter a touch, you have 4 seconds to use your PIN or fingerprint. If not, a very loud siren starts. " +
                     "Tap Test siren to hear it, away from your ear.\n\n" +
                     "PLEASE NOTE\nSwitching the phone off stops the alarm. Do not leave your phone out of sight.",
                     Modifier.verticalScroll(rememberScrollState()))
             })
         if (starting) {
-            val fade = remember { Animatable(0f) }
             LaunchedEffect(Unit) {
-                while (count > 0) { delay(1000); count-- }
-                fade.animateTo(1f, tween(1500))
                 startForegroundService(Intent(this@GuardActivity, GuardService::class.java))
-                if (Build.VERSION.SDK_INT >= 28) LockService.instance?.performGlobalAction(
-                    android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
-                delay(800)
+                while (count > 0) { delay(1000); count-- }
                 starting = false
             }
             Box(Modifier.fillMaxSize().background(Color(0xFF2C2833)), Alignment.Center) {
-                Text("Don't shake your phone\n\nGuard is starting\n${maxOf(count, 1)}", fontSize = 28.sp, textAlign = TextAlign.Center)
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = fade.value)))
+                Text("Put the phone down now\n\nWait for 3 beeps\n${maxOf(count, 1)}", fontSize = 28.sp, textAlign = TextAlign.Center)
             }
         }
     }

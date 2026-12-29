@@ -1,6 +1,5 @@
 package com.earlylike.numberlist
 
-import android.accessibilityservice.AccessibilityService
 import android.app.*
 import android.content.*
 import android.hardware.*
@@ -8,19 +7,10 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.*
 import android.os.*
-import android.view.accessibility.AccessibilityEvent
 import androidx.compose.runtime.*
 import kotlin.math.*
 
 enum class Guard { OFF, SETTLING, ARMED, WARNING, SIREN, CALL }
-
-class LockService : AccessibilityService() {
-    companion object { var instance: LockService? = null }
-    override fun onServiceConnected() { instance = this }
-    override fun onUnbind(intent: Intent?): Boolean { instance = null; return super.onUnbind(intent) }
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
-    override fun onInterrupt() {}
-}
 
 class GuardService : Service(), SensorEventListener {
     companion object { var state by mutableStateOf(Guard.OFF); var charging by mutableStateOf(true) }
@@ -31,7 +21,8 @@ class GuardService : Service(), SensorEventListener {
     private var ref: FloatArray? = null
     private var stillSince = 0L
     private var warnedAt = 0L
-    private var siren: AudioTrack? = null
+    private var siren: MediaPlayer? = null
+    private var wasPlugged = false
     private var beep: ToneGenerator? = null
     private var ticks = 0
     private var full = false
@@ -83,16 +74,19 @@ class GuardService : Service(), SensorEventListener {
     private fun check() {
         val now = SystemClock.elapsedRealtime()
         val call = audio.mode != AudioManager.MODE_NORMAL && Store.prefs(this).getBoolean("calls", true)
-        charging = plugged() || Store.prefs(this).getBoolean("nocharger", false)
+        charging = plugged() || Store.prefs(this).getBoolean("nocharger", true)
         battery()
         when (state) {
             Guard.SETTLING -> if (call) state = Guard.CALL
                 else if (!charging) stillSince = now
-                else if (now - stillSince > 5000) {
+                else if (now - stillSince > 3000) {
                     state = Guard.ARMED
-                    chime.startTone(ToneGenerator.TONE_PROP_ACK, 300)
+                    wasPlugged = plugged()
+                    val beeper = ToneGenerator(AudioManager.STREAM_ALARM, 100)
+                    repeat(3) { handler.postDelayed({ beeper.startTone(ToneGenerator.TONE_PROP_BEEP, 200) }, it * 500L) }
+                    handler.postDelayed({ beeper.release() }, 2000)
                 }
-            Guard.ARMED -> if (call) state = Guard.CALL else if (!charging) warn()
+            Guard.ARMED -> if (call) state = Guard.CALL else if (!charging || (wasPlugged && !plugged())) warn()
             Guard.CALL -> if (!call) settle()
             Guard.WARNING -> if (now - warnedAt >= 4000) alarm()
                 else beep?.startTone(ToneGenerator.TONE_PROP_BEEP, 150)
@@ -114,18 +108,15 @@ class GuardService : Service(), SensorEventListener {
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
-    private fun show() = runCatching {
-        startActivity(Intent(this, GuardActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }
-
-    private fun battery() {
-        if (!plugged()) { full = false; return }
-        val status = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.getIntExtra(BatteryManager.EXTRA_STATUS, 0)
-        if (full || status != BatteryManager.BATTERY_STATUS_FULL || !Store.prefs(this).getBoolean("full", true)) return
-        full = true
-        repeat(3) { handler.postDelayed({ chime.startTone(ToneGenerator.TONE_PROP_ACK, 500) }, it * 1200L) }
-        getSystemService(NotificationManager::class.java).notify(4, Notification.Builder(this, "guard")
-            .setSmallIcon(android.R.drawable.ic_lock_idle_charging).setContentTitle("Battery full, remove the charger").build())
+    private fun show() {
+        val open = Intent(this, GuardActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val pending = PendingIntent.getActivity(this, 5, open, PendingIntent.FLAG_IMMUTABLE)
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel("alarm", "Alarm screen", NotificationManager.IMPORTANCE_HIGH))
+        manager.notify(5, Notification.Builder(this, "alarm").setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setContentTitle("Mobile Guard: tap to stop").setCategory(Notification.CATEGORY_ALARM)
+            .setContentIntent(pending).setFullScreenIntent(pending, true).build())
+        runCatching { startActivity(open) }
     }
 
     private fun warn() {
@@ -137,19 +128,10 @@ class GuardService : Service(), SensorEventListener {
 
     private fun alarm() {
         state = Guard.SIREN
-        val rate = 22050
-        var phase = 0.0
-        val wave = ShortArray(rate) { i ->
-            phase += 2 * PI * (700 + 1100 * (1 - abs(2.0 * i / rate - 1))) / rate
-            if (sin(phase) > 0) 32000 else -32000
-        }
-        siren = AudioTrack.Builder()
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
-            .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-            .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(rate * 2).build().apply {
-                write(wave, 0, wave.size); setLoopPoints(0, wave.size, -1); play()
-            }
+        audio.setStreamVolume(AudioManager.STREAM_ALARM, audio.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
+        siren = MediaPlayer.create(this, R.raw.siren,
+            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build(), audio.generateAudioSessionId())
+            ?.apply { isLooping = true; start() }
         getSystemService(Vibrator::class.java).vibrate(VibrationEffect.createWaveform(longArrayOf(0, 500, 200), 0))
         show()
     }
@@ -172,6 +154,7 @@ class GuardService : Service(), SensorEventListener {
         siren?.release(); beep?.release(); torch(false)
         getSystemService(Vibrator::class.java).cancel()
         wake?.release()
+        getSystemService(NotificationManager::class.java).cancel(5)
         state = Guard.OFF
         super.onDestroy()
     }
