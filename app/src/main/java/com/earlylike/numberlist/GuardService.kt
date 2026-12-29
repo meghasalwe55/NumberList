@@ -108,6 +108,16 @@ class GuardService : Service(), SensorEventListener {
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
+    private fun battery() {
+        if (!plugged()) { full = false; return }
+        val status = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.getIntExtra(BatteryManager.EXTRA_STATUS, 0)
+        if (full || status != BatteryManager.BATTERY_STATUS_FULL || !Store.prefs(this).getBoolean("full", true)) return
+        full = true
+        repeat(3) { handler.postDelayed({ chime.startTone(ToneGenerator.TONE_PROP_ACK, 500) }, it * 1200L) }
+        getSystemService(NotificationManager::class.java).notify(4, Notification.Builder(this, "guard")
+            .setSmallIcon(android.R.drawable.ic_lock_idle_charging).setContentTitle("Battery full, remove the charger").build())
+    }
+
     private fun show() {
         val open = Intent(this, GuardActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val pending = PendingIntent.getActivity(this, 5, open, PendingIntent.FLAG_IMMUTABLE)
