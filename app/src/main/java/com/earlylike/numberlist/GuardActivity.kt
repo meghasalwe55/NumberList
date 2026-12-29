@@ -31,6 +31,24 @@ class GuardActivity : ComponentActivity() {
     private var starting by mutableStateOf(false)
     private var asking by mutableStateOf(false)
 
+    private var saved by mutableStateOf("")
+    private val unlock = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) {
+        if (it.resultCode == RESULT_OK) {
+            Store.prefs(this).edit().remove("pin").apply()
+            saved = ""
+            disarm()
+        }
+    }
+
+    /** Asks for the phone's own screen lock before the guard PIN can be changed. */
+    @Suppress("DEPRECATION")
+    private fun forgot() {
+        val i = getSystemService(android.app.KeyguardManager::class.java)
+            .createConfirmDeviceCredentialIntent("Reset Mobile Guard PIN", "Use your phone's screen lock")
+        if (i != null) unlock.launch(i)
+        else Toast.makeText(this, "First set a screen lock on your phone", Toast.LENGTH_LONG).show()
+    }
+
     private fun tile(i: Intent) {
         if (i.getBooleanExtra("start", false) && GuardService.state == Guard.OFF &&
             Store.prefs(this).getString("pin", "")!!.length == 4) starting = true
@@ -59,6 +77,7 @@ class GuardActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
+        saved = Store.prefs(this).getString("pin", "") ?: ""
         if (savedInstanceState == null) tile(intent)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFFFFB3F4))) {
@@ -87,7 +106,7 @@ class GuardActivity : ComponentActivity() {
     private fun Screen() {
         val state = GuardService.state
         val prefs = Store.prefs(this)
-        var saved by remember { mutableStateOf(prefs.getString("pin", "") ?: "") }
+        var first by remember { mutableStateOf("") }
         var pin by remember { mutableStateOf("") }
         var help by remember { mutableStateOf(false) }
         var count by remember { mutableIntStateOf(3) }
@@ -106,16 +125,24 @@ class GuardActivity : ComponentActivity() {
             Spacer(Modifier.height(24.dp))
             if (saved.length < 4 || alert || asking) {
                 OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(4) }, singleLine = true,
-                    label = { Text(if (saved.length < 4) "Set a 4 digit PIN" else "PIN") },
+                    label = { Text(if (saved.length >= 4) "PIN" else if (first.isEmpty()) "Set a 4 digit PIN" else "Confirm PIN") },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
                 Button(enabled = pin.length == 4, onClick = {
-                    if (saved.length < 4) { prefs.edit().putString("pin", pin).apply(); saved = pin }
+                    if (saved.length < 4) {
+                        if (first.isEmpty()) first = pin
+                        else {
+                            if (pin == first) { prefs.edit().putString("pin", pin).apply(); saved = pin }
+                            else Toast.makeText(this@GuardActivity, "PINs do not match. Try again.", Toast.LENGTH_SHORT).show()
+                            first = ""
+                        }
+                    }
                     else if (pin == saved) { disarm() }
                     else Toast.makeText(this@GuardActivity, "Wrong PIN", Toast.LENGTH_SHORT).show()
                     pin = ""
-                }) { Text(if (saved.length < 4) "Save PIN" else "OK") }
+                }) { Text(if (saved.length >= 4) "OK" else if (first.isEmpty()) "Next" else "Save PIN") }
                 if (saved.length == 4) TextButton({ finger() }) { Text("Use fingerprint") }
+                if (saved.length == 4) TextButton({ forgot() }) { Text("Forgot PIN?") }
             } else {
                 Button(onClick = {
                     if (state != Guard.OFF) { asking = true; finger() }
@@ -127,6 +154,7 @@ class GuardActivity : ComponentActivity() {
                 if (state == Guard.OFF) TextButton({
                     startForegroundService(Intent(this@GuardActivity, GuardService::class.java).putExtra("test", true))
                 }) { Text("Test siren") }
+                if (state == Guard.OFF) TextButton({ forgot() }) { Text("Forgot PIN?") }
                 if (state == Guard.OFF) Extras()
                 if (state == Guard.OFF) TextButton({ help = true }) { Text("How to use") }
             }
