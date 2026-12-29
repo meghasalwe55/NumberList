@@ -23,6 +23,8 @@ class GuardService : Service(), SensorEventListener {
     private var warnedAt = 0L
     private var siren: MediaPlayer? = null
     private var wasPlugged = false
+    private var bluetooth: MediaPlayer? = null
+    private var musicVolume = -1
     private var beep: ToneGenerator? = null
     private var ticks = 0
     private var full = false
@@ -92,6 +94,7 @@ class GuardService : Service(), SensorEventListener {
                 else beep?.startTone(ToneGenerator.TONE_PROP_BEEP, 150)
             Guard.SIREN -> {
                 audio.setStreamVolume(AudioManager.STREAM_ALARM, audio.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
+                if (bluetooth != null) audio.setStreamVolume(AudioManager.STREAM_MUSIC, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0)
                 ticks++
                 torch(ticks % 2 == 0)
             }
@@ -139,11 +142,23 @@ class GuardService : Service(), SensorEventListener {
     private fun alarm() {
         state = Guard.SIREN
         audio.setStreamVolume(AudioManager.STREAM_ALARM, audio.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
-        siren = MediaPlayer.create(this, R.raw.siren,
-            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build(), audio.generateAudioSessionId())
-            ?.apply { isLooping = true; start() }
+        siren = player(AudioAttributes.USAGE_ALARM, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+        if (audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }) {
+            musicVolume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0)
+            bluetooth = player(AudioAttributes.USAGE_MEDIA, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+        }
         getSystemService(Vibrator::class.java).vibrate(VibrationEffect.createWaveform(longArrayOf(0, 500, 200), 0))
         show()
+    }
+
+    /** A looping copy of the siren, sent to one kind of output. */
+    private fun player(usage: Int, device: Int) = MediaPlayer.create(this, R.raw.siren,
+        AudioAttributes.Builder().setUsage(usage).build(), audio.generateAudioSessionId())?.apply {
+        if (Build.VERSION.SDK_INT >= 28)
+            setPreferredDevice(audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type == device })
+        isLooping = true
+        start()
     }
 
     private fun torch(on: Boolean) {
@@ -161,9 +176,10 @@ class GuardService : Service(), SensorEventListener {
         chime.release()
         getSystemService(SensorManager::class.java).unregisterListener(this)
         unregisterReceiver(unlocked)
-        siren?.release(); beep?.release(); torch(false)
+        siren?.release(); bluetooth?.release(); beep?.release(); torch(false)
         getSystemService(Vibrator::class.java).cancel()
         wake?.release()
+        if (musicVolume >= 0) audio.setStreamVolume(AudioManager.STREAM_MUSIC, musicVolume, 0)
         getSystemService(NotificationManager::class.java).cancel(5)
         state = Guard.OFF
         super.onDestroy()
