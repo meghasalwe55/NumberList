@@ -126,10 +126,19 @@ class GuardService : Service(), SensorEventListener {
         val pending = PendingIntent.getActivity(this, 5, open, PendingIntent.FLAG_IMMUTABLE)
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel("alarm", "Alarm screen", NotificationManager.IMPORTANCE_HIGH))
+        manager.cancel(5)
         manager.notify(5, Notification.Builder(this, "alarm").setSmallIcon(android.R.drawable.ic_lock_lock)
             .setContentTitle("Mobile Guard: tap to stop").setCategory(Notification.CATEGORY_ALARM)
             .setContentIntent(pending).setFullScreenIntent(pending, true).build())
         runCatching { startActivity(open) }
+        handler.postDelayed({ wakeScreen() }, 500)
+    }
+
+    /** Switches the screen on for a few seconds, so the PIN or fingerprint can be used. */
+    @Suppress("DEPRECATION")
+    private fun wakeScreen() {
+        getSystemService(PowerManager::class.java).newWakeLock(
+            PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "numbercapture:screen").acquire(8000)
     }
 
     private fun warn() {
