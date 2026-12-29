@@ -23,6 +23,10 @@ class GuardService : Service(), SensorEventListener {
     private var warnedAt = 0L
     private var siren: MediaPlayer? = null
     private var wasPlugged = false
+    private var byMotion = false
+    private var beeped = false
+    private var calmRef = floatArrayOf(0f, 0f, 0f)
+    private var calmSince = 0L
     private var bluetooth: MediaPlayer? = null
     private var musicVolume = -1
     private var beep: ToneGenerator? = null
@@ -88,10 +92,20 @@ class GuardService : Service(), SensorEventListener {
                     repeat(3) { handler.postDelayed({ beeper.startTone(ToneGenerator.TONE_PROP_BEEP, 200) }, it * 500L) }
                     handler.postDelayed({ beeper.release() }, 2000)
                 }
-            Guard.ARMED -> if (call) state = Guard.CALL else if (!charging || (wasPlugged && !plugged())) warn()
+            Guard.ARMED -> if (call) state = Guard.CALL else if (!charging || (wasPlugged && !plugged())) { byMotion = false; warn() }
             Guard.CALL -> if (!call) settle()
-            Guard.WARNING -> if (now - warnedAt >= 4000) alarm()
-                else beep?.startTone(ToneGenerator.TONE_PROP_BEEP, 150)
+            Guard.WARNING -> if (!beeped && now - warnedAt >= 4000) {
+                    // Put back: moved only, now lying flat and still. Cancel without a sound.
+                    val unplugged = wasPlugged && !plugged()
+                    if (byMotion && !unplugged && now - calmSince >= 1000 && abs(calmRef[2]) > 9f) {
+                        getSystemService(NotificationManager::class.java).cancel(5)
+                        ref = null
+                        state = Guard.ARMED
+                    } else {
+                        beeped = true
+                        repeat(3) { handler.postDelayed({ if (state == Guard.WARNING) beep?.startTone(ToneGenerator.TONE_PROP_BEEP, 200) }, it * 500L) }
+                    }
+                } else if (beeped && now - warnedAt >= 5500) alarm()
             Guard.SIREN -> {
                 audio.setStreamVolume(AudioManager.STREAM_ALARM, audio.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
                 if (bluetooth != null) audio.setStreamVolume(AudioManager.STREAM_MUSIC, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0)
@@ -103,10 +117,14 @@ class GuardService : Service(), SensorEventListener {
     }
 
     override fun onSensorChanged(e: SensorEvent) {
+        if (state == Guard.WARNING && sqrt((0..2).sumOf { (e.values[it] - calmRef[it]).toDouble().pow(2) }) > 0.4) {
+            calmRef = e.values.clone()
+            calmSince = SystemClock.elapsedRealtime()
+        }
         val base = ref ?: e.values.clone().also { ref = it }
         val moved = sqrt((0..2).sumOf { (e.values[it] - base[it]).toDouble().pow(2) })
         if (state == Guard.SETTLING && moved > 0.4) { ref = e.values.clone(); stillSince = SystemClock.elapsedRealtime() }
-        if (state == Guard.ARMED && moved > 1.3 && audio.mode == AudioManager.MODE_NORMAL) warn()
+        if (state == Guard.ARMED && moved > 1.3 && audio.mode == AudioManager.MODE_NORMAL) { byMotion = true; calmRef = e.values.clone(); calmSince = SystemClock.elapsedRealtime(); warn() }
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
@@ -144,6 +162,8 @@ class GuardService : Service(), SensorEventListener {
     private fun warn() {
         state = Guard.WARNING
         warnedAt = SystemClock.elapsedRealtime()
+        beeped = false
+        beep?.release()
         beep = ToneGenerator(AudioManager.STREAM_ALARM, 100)
         show()
     }

@@ -228,7 +228,7 @@ class GuardActivity : ComponentActivity() {
                 Text("WHAT IS IT?\nAn alarm that protects your phone when someone moves it or removes the charger.\n\n" +
                     "HOW TO USE\n1. Set a 4 digit PIN.\n2. Plug in the charger, or turn on Work without charger.\n" +
                     "3. Tap Start and press the power button.\n4. Put the phone down. You hear 3 beeps when the guard is on.\n\n" +
-                    "ABOUT THE SIREN\nAfter a touch, you have 4 seconds to use your PIN or fingerprint. If not, a very loud siren starts. " +
+                    "ABOUT THE SIREN\nWhen the phone is picked up, it stays silent for 4 seconds, then gives 3 beeps. Use your PIN or fingerprint, or a very loud siren starts. Put it back flat and still within 4 seconds to cancel. " +
                     "Tap Test siren to hear it, away from your ear.\n\n" +
                     "PLEASE NOTE\nSwitching the phone off stops the alarm. Do not leave your phone out of sight.",
                     Modifier.verticalScroll(rememberScrollState()))
