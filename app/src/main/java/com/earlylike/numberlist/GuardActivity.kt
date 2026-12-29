@@ -88,6 +88,8 @@ class GuardActivity : ComponentActivity() {
             Option("📞", "Allow calls without PIN", "calls", true)
             HorizontalDivider(color = Color(0x33FFFFFF))
             Option("🔋", "Battery full chime", "full", true)
+            HorizontalDivider(color = Color(0x33FFFFFF))
+            Option("🔁", "Turn on again automatically", "again", true)
         }
     }
 
@@ -144,7 +146,13 @@ class GuardActivity : ComponentActivity() {
         return if (volume && GuardService.state != Guard.OFF) true else super.onKeyDown(keyCode, event)
     }
 
-    private fun disarm() { overLock(false); stopService(Intent(this, GuardService::class.java)); asking = false }
+    private fun disarm() {
+        overLock(false)
+        asking = false
+        val service = Intent(this, GuardService::class.java)
+        val alert = GuardService.state == Guard.WARNING || GuardService.state == Guard.SIREN
+        if (alert) startService(service.putExtra("verified", true)) else stopService(service)
+    }
 
     private fun finger() {
         if (Build.VERSION.SDK_INT < 28) return
@@ -174,7 +182,7 @@ class GuardActivity : ComponentActivity() {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(when (state) {
                 Guard.OFF -> "Tap Start, press power, put the phone down"
-                Guard.SETTLING -> if (GuardService.charging) "Screen off and phone down: then 3 beeps" else "Connect the charger. Guard is NOT on yet."
+                Guard.SETTLING -> if (GuardService.again) "Turns on again when flat, still and screen off" else if (GuardService.charging) "Screen off and phone down: then 3 beeps" else "Connect the charger. Guard is NOT on yet."
                 Guard.ARMED -> "Guard is on"
                 Guard.WARNING -> "Enter PIN or use fingerprint now!"
                 Guard.SIREN -> "Alarm! Enter PIN to stop"

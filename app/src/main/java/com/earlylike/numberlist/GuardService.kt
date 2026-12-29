@@ -13,7 +13,7 @@ import kotlin.math.*
 enum class Guard { OFF, SETTLING, ARMED, WARNING, SIREN, CALL }
 
 class GuardService : Service(), SensorEventListener {
-    companion object { var state by mutableStateOf(Guard.OFF); var charging by mutableStateOf(true); var prompt by mutableStateOf(false) }
+    companion object { var state by mutableStateOf(Guard.OFF); var charging by mutableStateOf(true); var prompt by mutableStateOf(false); var again by mutableStateOf(false) }
 
     private val handler = Handler(Looper.getMainLooper())
     private val audio by lazy { getSystemService(AudioManager::class.java) }
@@ -24,6 +24,8 @@ class GuardService : Service(), SensorEventListener {
     private var siren: MediaPlayer? = null
     private var wasPlugged = false
     private var byMotion = false
+    private var testing = false
+    private var z = 0f
     private var beeped = false
     private var calmRef = floatArrayOf(0f, 0f, 0f)
     private var calmSince = 0L
@@ -36,7 +38,7 @@ class GuardService : Service(), SensorEventListener {
 
     private val unlocked = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
-            if (state in listOf(Guard.ARMED, Guard.WARNING, Guard.SIREN) && getSystemService(KeyguardManager::class.java).isDeviceSecure) stopSelf()
+            if (state in listOf(Guard.ARMED, Guard.WARNING, Guard.SIREN) && getSystemService(KeyguardManager::class.java).isDeviceSecure) verified()
         }
     }
 
@@ -62,13 +64,15 @@ class GuardService : Service(), SensorEventListener {
         val sensors = getSystemService(SensorManager::class.java)
         sensors.registerListener(this, sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER), SensorManager.SENSOR_DELAY_UI)
         registerReceiver(unlocked, IntentFilter(Intent.ACTION_USER_PRESENT))
+        again = false
         state = Guard.SETTLING
         stillSince = SystemClock.elapsedRealtime()
         handler.post(tick)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.getBooleanExtra("test", false) == true && state != Guard.SIREN) alarm()
+        if (intent?.getBooleanExtra("verified", false) == true) verified()
+        if (intent?.getBooleanExtra("test", false) == true && state != Guard.SIREN) { testing = true; alarm() }
         return START_STICKY
     }
 
@@ -85,7 +89,8 @@ class GuardService : Service(), SensorEventListener {
         when (state) {
             Guard.SETTLING -> if (call) state = Guard.CALL
                 else if (!charging || getSystemService(PowerManager::class.java).isInteractive) stillSince = now
-                else if (now - stillSince > 3000) {
+                else if (again && abs(z) < 9f) stillSince = now
+                else if (now - stillSince > (if (again) 10000 else 3000)) {
                     state = Guard.ARMED
                     wasPlugged = plugged()
                     val beeper = ToneGenerator(AudioManager.STREAM_ALARM, 100)
@@ -119,6 +124,7 @@ class GuardService : Service(), SensorEventListener {
     }
 
     override fun onSensorChanged(e: SensorEvent) {
+        z = e.values[2]
         if (state == Guard.WARNING && sqrt((0..2).sumOf { (e.values[it] - calmRef[it]).toDouble().pow(2) }) > 0.4) {
             calmRef = e.values.clone()
             calmSince = SystemClock.elapsedRealtime()
@@ -159,6 +165,23 @@ class GuardService : Service(), SensorEventListener {
     private fun wakeScreen() {
         getSystemService(PowerManager::class.java).newWakeLock(
             PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "numbercapture:screen").acquire(8000)
+    }
+
+    /** The owner unlocked: stop the noise, then wait to turn on again unless that is switched off. */
+    private fun verified() {
+        if (testing || !Store.prefs(this).getBoolean("again", true)) { stopSelf(); return }
+        handler.removeCallbacksAndMessages(null)
+        siren?.release(); siren = null
+        bluetooth?.release(); bluetooth = null
+        if (musicVolume >= 0) audio.setStreamVolume(AudioManager.STREAM_MUSIC, musicVolume, 0)
+        musicVolume = -1
+        torch(false)
+        getSystemService(Vibrator::class.java).cancel()
+        getSystemService(NotificationManager::class.java).cancel(5)
+        prompt = false
+        again = true
+        settle()
+        handler.post(tick)
     }
 
     private fun warn() {
