@@ -16,6 +16,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -26,6 +31,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+
+private val gold = Color(0xFFFFC61A)
 
 class GuardActivity : ComponentActivity() {
     private var starting by mutableStateOf(false)
@@ -57,20 +64,38 @@ class GuardActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); tile(intent) }
 
     @Composable
-    private fun Option(text: String, key: String, default: Boolean) {
+    private fun Option(icon: String, text: String, key: String, default: Boolean) {
         var on by remember { mutableStateOf(Store.prefs(this).getBoolean(key, default)) }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(icon, fontSize = 22.sp, modifier = Modifier.padding(end = 14.dp))
             Text(text, Modifier.weight(1f))
-            Switch(on, { on = it; Store.prefs(this@GuardActivity).edit().putBoolean(key, it).apply() })
+            Switch(on, { on = it; Store.prefs(this@GuardActivity).edit().putBoolean(key, it).apply() },
+                colors = SwitchDefaults.colors(checkedTrackColor = gold, checkedThumbColor = Color.White))
         }
     }
 
     @Composable
     private fun Extras() {
-        Column(Modifier.padding(top = 20.dp).fillMaxWidth().background(Color(0x1FFFFFFF), RoundedCornerShape(24.dp)).padding(16.dp)) {
-            Option("Work without charger", "nocharger", true)
-            Option("Allow calls without PIN", "calls", true)
-            Option("Battery full chime", "full", true)
+        Column(Modifier.padding(top = 8.dp).fillMaxWidth().background(Color(0xFF131F38), RoundedCornerShape(24.dp))
+            .border(2.dp, gold, RoundedCornerShape(24.dp)).padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Option("🔌", "Work without charger", "nocharger", true)
+            HorizontalDivider(color = Color(0x33FFFFFF))
+            Option("📞", "Allow calls without PIN", "calls", true)
+            HorizontalDivider(color = Color(0x33FFFFFF))
+            Option("🔋", "Battery full chime", "full", true)
+        }
+    }
+
+    @Composable
+    private fun BigButton(on: Boolean, click: () -> Unit) {
+        val colors = if (on) listOf(Color(0xFFFF5B6E), Color(0xFF8E0F25)) else listOf(Color(0xFF4CF52C), Color(0xFF0E5A00))
+        Box(Modifier.size(230.dp).border(5.dp, gold, CircleShape).padding(12.dp).clip(CircleShape)
+            .background(Brush.verticalGradient(colors)).border(3.dp, Color(0xAAFFFFFF), CircleShape).clickable(onClick = click),
+            Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(if (on) "■" else "▶", fontSize = 52.sp)
+                Text(if (on) "Stop" else "Start", fontSize = 44.sp, fontWeight = FontWeight.Bold)
+            }
         }
     }
 
@@ -103,8 +128,8 @@ class GuardActivity : ComponentActivity() {
         saved = Store.prefs(this).getString("pin", "") ?: ""
         if (savedInstanceState == null) tile(intent)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFFFFB3F4))) {
-                Surface(color = Color(0xFF1E1A23), contentColor = Color.White) { Screen() }
+            MaterialTheme(colorScheme = darkColorScheme(primary = gold, onPrimary = Color(0xFF04102A))) {
+                Surface(color = Color(0xFF04102A), contentColor = Color.White) { Screen() }
             }
         }
     }
@@ -135,8 +160,13 @@ class GuardActivity : ComponentActivity() {
         var count by remember { mutableIntStateOf(3) }
         val alert = state == Guard.WARNING || state == Guard.SIREN
         LaunchedEffect(alert) { if (alert) { starting = false; finger() } }
-        Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-            Text("Mobile Guard", fontSize = 30.sp, fontWeight = FontWeight.Black)
+        Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+            Image(painterResource(R.drawable.guard_header), null, Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
+            Row {
+                Text("Mobile ", fontSize = 40.sp, fontWeight = FontWeight.Black)
+                Text("Guard", fontSize = 40.sp, fontWeight = FontWeight.Black, color = gold)
+            }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(when (state) {
                 Guard.OFF -> "Tap Start, press power, put the phone down"
                 Guard.SETTLING -> if (GuardService.charging) "Screen off and phone down: then 3 beeps" else "Connect the charger. Guard is NOT on yet."
@@ -170,20 +200,27 @@ class GuardActivity : ComponentActivity() {
                 if (saved.length == 4) TextButton({ finger() }) { Text("Use fingerprint") }
                 if (saved.length == 4) TextButton({ forgot() }) { Text("Forgot PIN?") }
             } else {
-                Button(onClick = {
+                BigButton(state != Guard.OFF) {
                     if (state != Guard.OFF) { asking = true; finger() }
                     else { count = 3; starting = true }
-                }, modifier = Modifier.size(220.dp), shape = CircleShape, colors = ButtonDefaults.buttonColors(
-                    containerColor = if (state == Guard.OFF) Color(0xFF2F7D5F) else Color(0xFFB03052), contentColor = Color.White)) {
-                    Text(if (state == Guard.OFF) "Start" else "Stop", fontSize = 40.sp, fontWeight = FontWeight.Bold)
                 }
-                if (state == Guard.OFF) TextButton({
-                    startForegroundService(Intent(this@GuardActivity, GuardService::class.java).putExtra("test", true))
-                }) { Text("Test siren") }
-                if (state == Guard.OFF) TextButton({ forgot() }) { Text("Forgot PIN?") }
+                if (state == Guard.OFF) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton({ startForegroundService(Intent(this@GuardActivity, GuardService::class.java).putExtra("test", true)) }) {
+                        Text("🔔  Test siren", color = Color.White, fontSize = 17.sp)
+                    }
+                    Text("  |  ", color = gold, fontSize = 24.sp)
+                    TextButton({ forgot() }) { Text("💡  Forgot PIN?", color = Color.White, fontSize = 17.sp) }
+                }
                 if (state == Guard.OFF) Extras()
-                if (state == Guard.OFF) TextButton({ help = true }) { Text("How to use") }
+                if (state == Guard.OFF) OutlinedButton({ help = true }, Modifier.padding(top = 16.dp).height(52.dp),
+                    border = BorderStroke(2.dp, gold)) { Text("ⓘ  How to use  ›", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
             }
+            }
+            Row(Modifier.padding(top = 16.dp)) {
+                Text("Powered by ")
+                Text("BillKarta", color = gold, fontWeight = FontWeight.Bold)
+            }
+            Image(painterResource(R.drawable.guard_footer), null, Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
         }
         if (help) AlertDialog(onDismissRequest = { help = false }, title = { Text("How to use") },
             confirmButton = { TextButton({ help = false }) { Text("OK") } },
