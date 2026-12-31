@@ -16,11 +16,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -32,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
-private val gold = Color(0xFFFFC61A)
+private val gold = Color(0xFF17E6FF)
 
 class GuardActivity : ComponentActivity() {
     private var starting by mutableStateOf(false)
@@ -93,15 +90,14 @@ class GuardActivity : ComponentActivity() {
 
     @Composable
     private fun Extras() {
-        Column(Modifier.padding(top = 8.dp).fillMaxWidth().background(Color(0xFF131F38), RoundedCornerShape(24.dp))
-            .border(2.dp, gold, RoundedCornerShape(24.dp)).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Column(Modifier.padding(top = 8.dp).fillMaxWidth().crystal(24.dp).padding(horizontal = 16.dp, vertical = 8.dp)) {
             Option("🔌", "Work without charger", "nocharger", true)
             HorizontalDivider(color = Color(0x33FFFFFF))
             Option("📞", "Allow calls without PIN", "calls", true)
             HorizontalDivider(color = Color(0x33FFFFFF))
             Option("🔋", "Battery full chime", "full", true)
             HorizontalDivider(color = Color(0x33FFFFFF))
-            Option("🔁", "Turn on again automatically", "again", true)
+            Option("🔁", "Turn on again automatically", "again", false)
             HorizontalDivider(color = Color(0x33FFFFFF))
             Seconds("Still time after Start", "tStart", 3, 1..60)
             Seconds("Still time to turn on again", "tAgain", 10, 3..120)
@@ -111,8 +107,8 @@ class GuardActivity : ComponentActivity() {
 
     @Composable
     private fun BigButton(on: Boolean, click: () -> Unit) {
-        val colors = if (on) listOf(Color(0xFFFF5B6E), Color(0xFF8E0F25)) else listOf(Color(0xFF4CF52C), Color(0xFF0E5A00))
-        Box(Modifier.size(230.dp).border(5.dp, gold, CircleShape).padding(12.dp).clip(CircleShape)
+        val colors = if (on) listOf(Color(0xFFFF5B6E), Color(0xFF8E0F25)) else crystalColors
+        Box(Modifier.size(230.dp).border(5.dp, Brush.linearGradient(crystalColors), CircleShape).padding(12.dp).clip(CircleShape)
             .background(Brush.verticalGradient(colors)).border(3.dp, Color(0xAAFFFFFF), CircleShape).clickable(onClick = click),
             Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -189,8 +185,12 @@ class GuardActivity : ComponentActivity() {
         var count by remember { mutableIntStateOf(3) }
         val alert = state == Guard.SIREN || (state == Guard.WARNING && GuardService.prompt)
         LaunchedEffect(alert) { if (alert) { starting = false; finger() } }
-        Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-            Image(painterResource(R.drawable.guard_header), null, Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
+        Column(Modifier.fillMaxSize().crystalBackground().safeDrawingPadding().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.padding(top = 24.dp, bottom = 12.dp).size(96.dp)
+                .background(Brush.linearGradient(crystalColors), RoundedCornerShape(26.dp)), Alignment.Center) {
+                Text("🛡️", fontSize = 48.sp)
+            }
+            Text("BillKarta", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = gold)
             Row {
                 Text("Mobile ", fontSize = 40.sp, fontWeight = FontWeight.Black)
                 Text("Guard", fontSize = 40.sp, fontWeight = FontWeight.Black, color = gold)
@@ -234,10 +234,6 @@ class GuardActivity : ComponentActivity() {
                     else { count = 3; starting = true }
                 }
                 if (state == Guard.OFF) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton({ startForegroundService(Intent(this@GuardActivity, GuardService::class.java).putExtra("test", true)) }) {
-                        Text("🔔  Test siren", color = Color.White, fontSize = 17.sp)
-                    }
-                    Text("  |  ", color = gold, fontSize = 24.sp)
                     TextButton({ forgot() }) { Text("💡  Forgot PIN?", color = Color.White, fontSize = 17.sp) }
                 }
                 if (state == Guard.OFF) Extras()
@@ -249,7 +245,7 @@ class GuardActivity : ComponentActivity() {
                 Text("Powered by ")
                 Text("BillKarta", color = gold, fontWeight = FontWeight.Bold)
             }
-            Image(painterResource(R.drawable.guard_footer), null, Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
+            Spacer(Modifier.height(24.dp))
         }
         if (help) AlertDialog(onDismissRequest = { help = false }, title = { Text("How to use") },
             confirmButton = { TextButton({ help = false }) { Text("OK") } },
@@ -258,7 +254,7 @@ class GuardActivity : ComponentActivity() {
                     "HOW TO USE\n1. Set a 4 digit PIN.\n2. Plug in the charger, or turn on Work without charger.\n" +
                     "3. Tap Start and press the power button.\n4. Put the phone down. You hear 3 beeps when the guard is on.\n\n" +
                     "ABOUT THE SIREN\nWhen the phone is picked up, it stays silent for the time you choose (4 seconds at first), then gives 3 beeps. Use your PIN or fingerprint, or a very loud siren starts. Put it back flat and still within that time to cancel. " +
-                    "Tap Test siren to hear it, away from your ear.\n\n" +
+                    "\n\n" +
                     "PLEASE NOTE\nSwitching the phone off stops the alarm. Do not leave your phone out of sight.",
                     Modifier.verticalScroll(rememberScrollState()))
             })

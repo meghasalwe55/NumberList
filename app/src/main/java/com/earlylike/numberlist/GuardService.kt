@@ -171,7 +171,7 @@ class GuardService : Service(), SensorEventListener {
 
     /** The owner unlocked: stop the noise, then wait to turn on again unless that is switched off. */
     private fun verified() {
-        if (testing || !Store.prefs(this).getBoolean("again", true)) { stopSelf(); return }
+        if (testing || !Store.prefs(this).getBoolean("again", false)) { stopSelf(); return }
         handler.removeCallbacksAndMessages(null)
         siren?.release(); siren = null
         bluetooth?.release(); bluetooth = null

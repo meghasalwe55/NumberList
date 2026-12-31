@@ -24,17 +24,18 @@ class HomeActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface(color = Color(0xFF1E1A23), contentColor = Color.White) {
-                    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+                    Column(Modifier.fillMaxSize().crystalBackground().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
                         Arrangement.spacedBy(20.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
                         Text("Welcome", fontSize = 32.sp, fontWeight = FontWeight.Black)
                         Text("What do you want to use?")
-                        Choice("Mobile Guard", "Protect your phone with a siren", Color(0xFF245F49), GuardActivity::class.java) {
+                        Choice("Mobile Guard", "Protect your phone with a siren", GuardActivity::class.java) {
                             Text("🛡️", fontSize = 40.sp)
                         }
-                        Choice("Number Capture", "Save numbers from screenshots", Color(0xFF2B4FB0), MainActivity::class.java) {
+                        Choice("Number Capture", "Save numbers from screenshots", MainActivity::class.java) {
                             Image(painterResource(R.drawable.icon), null, Modifier.size(52.dp))
                         }
                         Text("Created by Guruling Gaidhankar\n9822268544", textAlign = TextAlign.Center, fontSize = 13.sp)
+                        Text("Powered by BillKarta", color = Color(0xFF8FEFFF))
                     }
                 }
             }
@@ -42,15 +43,13 @@ class HomeActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Choice(title: String, subtitle: String, color: Color, target: Class<*>, icon: @Composable () -> Unit) {
-        Card(onClick = { startActivity(Intent(this, target)) }, modifier = Modifier.fillMaxWidth(0.75f).heightIn(min = 160.dp),
-            shape = RoundedCornerShape(28.dp), border = BorderStroke(1.dp, Color(0x66FFFFFF)),
-            colors = CardDefaults.cardColors(containerColor = color, contentColor = Color.White)) {
-            Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    private fun Choice(title: String, subtitle: String, target: Class<*>, icon: @Composable () -> Unit) {
+        Column(Modifier.fillMaxWidth(0.75f).heightIn(min = 160.dp).crystal(28.dp)
+            .clickable { startActivity(Intent(this, target)) }.padding(16.dp),
+            Arrangement.Center, Alignment.CenterHorizontally) {
                 icon()
                 Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Text(subtitle, fontSize = 13.sp, textAlign = TextAlign.Center)
-            }
         }
     }
 }
