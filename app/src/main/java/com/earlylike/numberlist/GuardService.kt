@@ -34,6 +34,7 @@ class GuardService : Service(), SensorEventListener {
     private var beep: ToneGenerator? = null
     private var ticks = 0
     private var full = false
+    private var voice: MediaPlayer? = null
     private val chime by lazy { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 100) }
 
     private val unlocked = object : BroadcastReceiver() {
@@ -158,9 +159,13 @@ class GuardService : Service(), SensorEventListener {
         val status = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.getIntExtra(BatteryManager.EXTRA_STATUS, 0)
         if (full || status != BatteryManager.BATTERY_STATUS_FULL || !Store.prefs(this).getBoolean("full", true)) return
         full = true
-        repeat(3) { handler.postDelayed({ chime.startTone(ToneGenerator.TONE_PROP_ACK, 500) }, it * 1200L) }
+        // The voice matches the app language. Notification usage keeps it quiet on silent mode.
+        val clip = intArrayOf(R.raw.full_english, R.raw.full_hindi, R.raw.full_marathi)[Store.prefs(this).getInt("lang", 0)]
+        voice?.release()
+        voice = MediaPlayer.create(this, clip, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build(),
+            audio.generateAudioSessionId())?.apply { start() }
         getSystemService(NotificationManager::class.java).notify(4, Notification.Builder(this, "guard")
-            .setSmallIcon(android.R.drawable.ic_lock_idle_charging).setContentTitle("Battery full, remove the charger").build())
+            .setSmallIcon(android.R.drawable.ic_lock_idle_charging).setContentTitle(listOf("Battery full, remove the charger", "बैटरी फुल है, चार्जर निकालें", "बॅटरी फुल झाली, चार्जर काढा")[Store.prefs(this).getInt("lang", 0)]).build())
     }
 
     private fun show() {
@@ -246,6 +251,7 @@ class GuardService : Service(), SensorEventListener {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         chime.release()
+        voice?.release()
         getSystemService(SensorManager::class.java).unregisterListener(this)
         unregisterReceiver(unlocked)
         siren?.release(); bluetooth?.release(); beep?.release(); torch(false)

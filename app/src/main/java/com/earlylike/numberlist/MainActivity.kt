@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        loadLang(this)
         Store.load(this)
         if (Store.items.isNotEmpty()) Store.backup(this)
         if (savedInstanceState == null) shared(intent)
@@ -71,7 +72,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); shared(intent) }
     override fun onResume() { super.onResume(); start() }
-    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+    private fun toast(s: String) = Toast.makeText(this, tr(s), Toast.LENGTH_SHORT).show()
 
     @Suppress("DEPRECATION")
     private fun shared(i: Intent) {
@@ -176,7 +177,7 @@ class MainActivity : ComponentActivity() {
             items(shown, key = { it.number }) { e ->
                 Glass(Modifier.fillMaxWidth()) {
                     Text("+91 ${e.number.take(5)} ${e.number.drop(5)}", fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                    Text(listOf(e.name, e.note, if (e.status == 1 && e.at > 0) "Contacted on " + DateFormat.getDateInstance().format(Date(e.at)) else labels.getOrElse(e.status) { "New" }).filter { it.isNotBlank() }.joinToString(", "), fontSize = 13.sp)
+                    Text(listOf(e.name, e.note, if (e.status == 1 && e.at > 0) tr("Contacted on") + " " + DateFormat.getDateInstance().format(Date(e.at)) else tr(labels.getOrElse(e.status) { "New" })).filter { it.isNotBlank() }.joinToString(", "), fontSize = 13.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Pill("WhatsApp", Modifier.weight(1f), green) { chat(e) }
                         Pill("Details", Modifier.weight(1f)) { editing = e }
@@ -202,7 +203,7 @@ class MainActivity : ComponentActivity() {
                     OutlinedTextField(number, { number = it.filter(Char::isDigit).take(10) }, label = { Text("Number") })
                     OutlinedTextField(name, { name = it }, label = { Text("Name") })
                     OutlinedTextField(note, { note = it }, label = { Text("Note") })
-                    Pill("Status: ${labels.getOrElse(status) { "New" }}", Modifier.fillMaxWidth()) { status = (status + 1) % 3 }
+                    Pill(tr("Status") + ": " + tr(labels.getOrElse(status) { "New" }), Modifier.fillMaxWidth()) { status = (status + 1) % 3 }
                     Pill("Save to contacts", Modifier.fillMaxWidth()) {
                         open(Intent(ContactsContract.Intents.Insert.ACTION).setType(ContactsContract.RawContacts.CONTENT_TYPE)
                             .putExtra(ContactsContract.Intents.Insert.PHONE, "+91$number")

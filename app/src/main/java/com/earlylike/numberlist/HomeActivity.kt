@@ -21,12 +21,21 @@ import androidx.compose.ui.unit.sp
 class HomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        loadLang(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface(color = Color(0xFF1E1A23), contentColor = Color.White) {
                     Column(Modifier.fillMaxSize().crystalBackground().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
                         Arrangement.spacedBy(20.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
                         Text("Welcome", fontSize = 32.sp, fontWeight = FontWeight.Black)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("English", "हिन्दी", "मराठी").forEachIndexed { i, name ->
+                                FilterChip(selected = lang == i, label = { Text(name) }, onClick = {
+                                    lang = i
+                                    Store.prefs(this@HomeActivity).edit().putInt("lang", i).apply()
+                                })
+                            }
+                        }
                         Text("What do you want to use?")
                         Choice("Mobile Guard", "Protect your phone with a siren", GuardActivity::class.java) {
                             Text("🛡️", fontSize = 40.sp)

@@ -50,7 +50,7 @@ class GuardActivity : ComponentActivity() {
         val i = getSystemService(android.app.KeyguardManager::class.java)
             .createConfirmDeviceCredentialIntent("Reset Mobile Guard PIN", "Use your phone's screen lock")
         if (i != null) unlock.launch(i)
-        else Toast.makeText(this, "First set a screen lock on your phone", Toast.LENGTH_LONG).show()
+        else Toast.makeText(this, tr("First set a screen lock on your phone"), Toast.LENGTH_LONG).show()
     }
 
     private fun tile(i: Intent) {
@@ -158,6 +158,7 @@ class GuardActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        loadLang(this)
         overLock(intent.getBooleanExtra("alarm", false))
         saved = Store.prefs(this).getString("pin", "") ?: ""
         if (savedInstanceState == null) tile(intent)
@@ -236,12 +237,12 @@ class GuardActivity : ComponentActivity() {
                         if (first.isEmpty()) first = pin
                         else {
                             if (pin == first) { prefs.edit().putString("pin", pin).apply(); saved = pin }
-                            else Toast.makeText(this@GuardActivity, "PINs do not match. Try again.", Toast.LENGTH_SHORT).show()
+                            else Toast.makeText(this@GuardActivity, tr("PINs do not match. Try again."), Toast.LENGTH_SHORT).show()
                             first = ""
                         }
                     }
                     else if (pin == saved) { disarm() }
-                    else Toast.makeText(this@GuardActivity, "Wrong PIN", Toast.LENGTH_SHORT).show()
+                    else Toast.makeText(this@GuardActivity, tr("Wrong PIN"), Toast.LENGTH_SHORT).show()
                     pin = ""
                 }) { Text(if (saved.length >= 4) "OK" else if (first.isEmpty()) "Next" else "Save PIN") }
                 if (saved.length == 4) TextButton({ finger() }) { Text("Use fingerprint") }
@@ -252,10 +253,10 @@ class GuardActivity : ComponentActivity() {
                     else { count = 3; starting = true }
                 }
                 if (idle) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton({ forgot() }) { Text("💡  Forgot PIN?", color = Color.White, fontSize = 17.sp) }
+                    TextButton({ forgot() }) { Text("💡  " + tr("Forgot PIN?"), color = Color.White, fontSize = 17.sp) }
                 }
                 if (idle) OutlinedButton({ help = true }, Modifier.padding(top = 16.dp).height(52.dp),
-                    border = BorderStroke(2.dp, gold)) { Text("ⓘ  How to use  ›", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+                    border = BorderStroke(2.dp, gold)) { Text("ⓘ  " + tr("How to use") + "  ›", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
             }
             }
             Row(Modifier.padding(top = 16.dp)) {
@@ -277,12 +278,7 @@ class GuardActivity : ComponentActivity() {
         if (help) AlertDialog(onDismissRequest = { help = false }, title = { Text("How to use") },
             confirmButton = { TextButton({ help = false }) { Text("OK") } },
             text = {
-                Text("WHAT IS IT?\nAn alarm that protects your phone when someone moves it or removes the charger.\n\n" +
-                    "HOW TO USE\n1. Set a 4 digit PIN.\n2. Plug in the charger, or turn on Work without charger.\n" +
-                    "3. Tap Start and press the power button.\n4. Put the phone down. You hear 3 beeps when the guard is on.\n\n" +
-                    "ABOUT THE SIREN\nWhen the phone is picked up, it stays silent for the time you choose (4 seconds at first), then gives 3 beeps. Use your PIN or fingerprint, or a very loud siren starts. Put it back flat and still within that time to cancel. " +
-                    "\n\n" +
-                    "PLEASE NOTE\nSwitching the phone off stops the alarm. Do not leave your phone out of sight.",
+                Text("HELP",
                     Modifier.verticalScroll(rememberScrollState()))
             })
         if (starting) {
@@ -292,7 +288,7 @@ class GuardActivity : ComponentActivity() {
                 starting = false
             }
             Box(Modifier.fillMaxSize().background(Color(0xFF2C2833)), Alignment.Center) {
-                Text("Press the power button\n\nThen put the phone down\n${maxOf(count, 1)}", fontSize = 28.sp, textAlign = TextAlign.Center)
+                Text(tr("POWER") + "\n${maxOf(count, 1)}", fontSize = 28.sp, textAlign = TextAlign.Center)
             }
         }
     }
