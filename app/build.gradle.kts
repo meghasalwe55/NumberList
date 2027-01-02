@@ -10,8 +10,8 @@ android {
         applicationId = "com.earlylike.numbercapture"
         minSdk = 26
         targetSdk = 35
-        versionCode = 25
-        versionName = "7.0"
+        versionCode = 27
+        versionName = "7.2"
     }
     signingConfigs { getByName("debug") { storeFile = file("signing.p12"); storeType = "pkcs12"; storePassword = "numbercapture"; keyAlias = "app"; keyPassword = "numbercapture" } }
     buildFeatures { compose = true }

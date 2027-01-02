@@ -10,7 +10,7 @@ import android.os.*
 import androidx.compose.runtime.*
 import kotlin.math.*
 
-enum class Guard { OFF, SETTLING, ARMED, WARNING, SIREN, CALL }
+enum class Guard { OFF, WAITING, SETTLING, ARMED, WARNING, SIREN, CALL }
 
 class GuardService : Service(), SensorEventListener {
     companion object { var state by mutableStateOf(Guard.OFF); var charging by mutableStateOf(true); var prompt by mutableStateOf(false); var again by mutableStateOf(false) }
@@ -65,12 +65,14 @@ class GuardService : Service(), SensorEventListener {
         sensors.registerListener(this, sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER), SensorManager.SENSOR_DELAY_UI)
         registerReceiver(unlocked, IntentFilter(Intent.ACTION_USER_PRESENT))
         again = false
-        state = Guard.SETTLING
+        wake?.setReferenceCounted(false)
+        state = if (auto()) Guard.WAITING else Guard.SETTLING
         stillSince = SystemClock.elapsedRealtime()
         handler.post(tick)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.getBooleanExtra("start", false) == true) { again = false; settle() }
         if (intent?.getBooleanExtra("verified", false) == true) verified()
         if (intent?.getBooleanExtra("test", false) == true && state != Guard.SIREN) { testing = true; alarm() }
         return START_STICKY
@@ -81,6 +83,16 @@ class GuardService : Service(), SensorEventListener {
 
     private fun secs(key: String, default: Int) = Store.prefs(this).getInt(key, default)
 
+    private fun auto() = Store.prefs(this).getBoolean("auto", false)
+
+    private fun arm() {
+        state = Guard.ARMED
+        wasPlugged = plugged()
+        val beeper = ToneGenerator(AudioManager.STREAM_ALARM, 100)
+        repeat(3) { handler.postDelayed({ beeper.startTone(ToneGenerator.TONE_PROP_BEEP, 200) }, it * 500L) }
+        handler.postDelayed({ beeper.release() }, 2000)
+    }
+
     private fun settle() { state = Guard.SETTLING; ref = null; stillSince = SystemClock.elapsedRealtime() }
 
     private fun check() {
@@ -88,16 +100,18 @@ class GuardService : Service(), SensorEventListener {
         val call = audio.mode != AudioManager.MODE_NORMAL && Store.prefs(this).getBoolean("calls", true)
         charging = plugged() || Store.prefs(this).getBoolean("nocharger", true)
         battery()
+        // While only waiting for a charger, let the phone sleep.
+        if (state == Guard.WAITING && !plugged()) { if (wake?.isHeld == true) wake?.release() }
+        else if (wake?.isHeld == false) wake?.acquire()
         when (state) {
+            Guard.WAITING -> if (!plugged() || audio.mode != AudioManager.MODE_NORMAL ||
+                    getSystemService(PowerManager::class.java).isInteractive) stillSince = now
+                else if (now - stillSince > 1000L * secs("tAuto", 10)) arm()
             Guard.SETTLING -> if (call) state = Guard.CALL
                 else if (!charging || getSystemService(PowerManager::class.java).isInteractive) stillSince = now
                 else if (again && abs(z) < 9f) stillSince = now
                 else if (now - stillSince > 1000L * (if (again) secs("tAgain", 10) else secs("tStart", 3))) {
-                    state = Guard.ARMED
-                    wasPlugged = plugged()
-                    val beeper = ToneGenerator(AudioManager.STREAM_ALARM, 100)
-                    repeat(3) { handler.postDelayed({ beeper.startTone(ToneGenerator.TONE_PROP_BEEP, 200) }, it * 500L) }
-                    handler.postDelayed({ beeper.release() }, 2000)
+                    arm()
                 }
             Guard.ARMED -> if (call) state = Guard.CALL else if (!charging || (wasPlugged && !plugged())) { byMotion = false; warn() }
             Guard.CALL -> if (!call) settle()
@@ -133,7 +147,7 @@ class GuardService : Service(), SensorEventListener {
         }
         val base = ref ?: e.values.clone().also { ref = it }
         val moved = sqrt((0..2).sumOf { (e.values[it] - base[it]).toDouble().pow(2) })
-        if (state == Guard.SETTLING && moved > 0.4) { ref = e.values.clone(); stillSince = SystemClock.elapsedRealtime() }
+        if ((state == Guard.SETTLING || state == Guard.WAITING) && moved > 0.4) { ref = e.values.clone(); stillSince = SystemClock.elapsedRealtime() }
         if (state == Guard.ARMED && moved > 1.3 && audio.mode == AudioManager.MODE_NORMAL) { byMotion = true; calmRef = e.values.clone(); calmSince = SystemClock.elapsedRealtime(); warn() }
     }
 
@@ -171,7 +185,7 @@ class GuardService : Service(), SensorEventListener {
 
     /** The owner unlocked: stop the noise, then wait to turn on again unless that is switched off. */
     private fun verified() {
-        if (testing || !Store.prefs(this).getBoolean("again", false)) { stopSelf(); return }
+        if (testing || (!auto() && !Store.prefs(this).getBoolean("again", false))) { stopSelf(); return }
         handler.removeCallbacksAndMessages(null)
         siren?.release(); siren = null
         bluetooth?.release(); bluetooth = null
@@ -183,6 +197,7 @@ class GuardService : Service(), SensorEventListener {
         prompt = false
         again = true
         settle()
+        if (auto()) { again = false; state = Guard.WAITING }
         handler.post(tick)
     }
 
@@ -235,7 +250,7 @@ class GuardService : Service(), SensorEventListener {
         unregisterReceiver(unlocked)
         siren?.release(); bluetooth?.release(); beep?.release(); torch(false)
         getSystemService(Vibrator::class.java).cancel()
-        wake?.release()
+        if (wake?.isHeld == true) wake?.release()
         if (musicVolume >= 0) audio.setStreamVolume(AudioManager.STREAM_MUSIC, musicVolume, 0)
         getSystemService(NotificationManager::class.java).cancel(5)
         state = Guard.OFF

@@ -54,7 +54,7 @@ class GuardActivity : ComponentActivity() {
     }
 
     private fun tile(i: Intent) {
-        if (i.getBooleanExtra("start", false) && GuardService.state == Guard.OFF &&
+        if (i.getBooleanExtra("start", false) && (GuardService.state == Guard.OFF || GuardService.state == Guard.WAITING) &&
             Store.prefs(this).getString("pin", "")!!.length == 4) starting = true
     }
 
@@ -66,12 +66,12 @@ class GuardActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Option(icon: String, text: String, key: String, default: Boolean) {
+    private fun Option(icon: String, text: String, key: String, default: Boolean, changed: (Boolean) -> Unit = {}) {
         var on by remember { mutableStateOf(Store.prefs(this).getBoolean(key, default)) }
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(icon, fontSize = 22.sp, modifier = Modifier.padding(end = 14.dp))
             Text(text, Modifier.weight(1f))
-            Switch(on, { on = it; Store.prefs(this@GuardActivity).edit().putBoolean(key, it).apply() },
+            Switch(on, { on = it; Store.prefs(this@GuardActivity).edit().putBoolean(key, it).apply(); changed(it) },
                 colors = SwitchDefaults.colors(checkedTrackColor = gold, checkedThumbColor = Color.White))
         }
     }
@@ -91,6 +91,9 @@ class GuardActivity : ComponentActivity() {
     @Composable
     private fun Extras() {
         Column(Modifier.padding(top = 8.dp).fillMaxWidth().crystal(24.dp).padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Option("⚡", "Auto start while charging", "auto", false) { autoStart(it) }
+            Seconds("Still time before auto start", "tAuto", 10, 3..120)
+            HorizontalDivider(color = Color(0x33FFFFFF))
             Option("🔌", "Work without charger", "nocharger", true)
             HorizontalDivider(color = Color(0x33FFFFFF))
             Option("📞", "Allow calls without PIN", "calls", true)
@@ -141,6 +144,18 @@ class GuardActivity : ComponentActivity() {
         }
     }
 
+    /** Runs the waiting service while auto start is on. Needs a PIN first. */
+    private fun autoStart(on: Boolean) {
+        val service = Intent(this, GuardService::class.java)
+        if (on && saved.length == 4 && GuardService.state == Guard.OFF) startForegroundService(service)
+        else if (!on && GuardService.state == Guard.WAITING) stopService(service)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (Store.prefs(this).getBoolean("auto", false)) autoStart(true)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         overLock(intent.getBooleanExtra("alarm", false))
@@ -155,7 +170,7 @@ class GuardActivity : ComponentActivity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         val volume = keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_MUTE
-        return if (volume && GuardService.state != Guard.OFF) true else super.onKeyDown(keyCode, event)
+        return if (volume && GuardService.state != Guard.OFF && GuardService.state != Guard.WAITING) true else super.onKeyDown(keyCode, event)
     }
 
     private fun disarm() {
@@ -163,7 +178,7 @@ class GuardActivity : ComponentActivity() {
         asking = false
         val service = Intent(this, GuardService::class.java)
         val alert = GuardService.state == Guard.WARNING || GuardService.state == Guard.SIREN
-        if (alert) startService(service.putExtra("verified", true)) else stopService(service)
+        if (alert || Store.prefs(this).getBoolean("auto", false)) startService(service.putExtra("verified", true)) else stopService(service)
     }
 
     private fun finger() {
@@ -183,6 +198,8 @@ class GuardActivity : ComponentActivity() {
         var pin by remember { mutableStateOf("") }
         var help by remember { mutableStateOf(false) }
         var count by remember { mutableIntStateOf(3) }
+        val idle = state == Guard.OFF || state == Guard.WAITING
+        var settings by remember { mutableStateOf(false) }
         val alert = state == Guard.SIREN || (state == Guard.WARNING && GuardService.prompt)
         LaunchedEffect(alert) { if (alert) { starting = false; finger() } }
         Column(Modifier.fillMaxSize().crystalBackground().safeDrawingPadding().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -198,6 +215,7 @@ class GuardActivity : ComponentActivity() {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(when (state) {
                 Guard.OFF -> "Tap Start, press power, put the phone down"
+                Guard.WAITING -> "Auto start is on: charge, screen off, keep still"
                 Guard.SETTLING -> if (GuardService.again) "Turns on again when flat, still and screen off" else if (GuardService.charging) "Screen off and phone down: then 3 beeps" else "Connect the charger. Guard is NOT on yet."
                 Guard.ARMED -> "Guard is on"
                 Guard.WARNING -> "Enter PIN or use fingerprint now!"
@@ -229,15 +247,14 @@ class GuardActivity : ComponentActivity() {
                 if (saved.length == 4) TextButton({ finger() }) { Text("Use fingerprint") }
                 if (saved.length == 4) TextButton({ forgot() }) { Text("Forgot PIN?") }
             } else {
-                BigButton(state != Guard.OFF) {
-                    if (state != Guard.OFF) { asking = true; finger() }
+                BigButton(!idle) {
+                    if (!idle) { asking = true; finger() }
                     else { count = 3; starting = true }
                 }
-                if (state == Guard.OFF) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (idle) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     TextButton({ forgot() }) { Text("💡  Forgot PIN?", color = Color.White, fontSize = 17.sp) }
                 }
-                if (state == Guard.OFF) Extras()
-                if (state == Guard.OFF) OutlinedButton({ help = true }, Modifier.padding(top = 16.dp).height(52.dp),
+                if (idle) OutlinedButton({ help = true }, Modifier.padding(top = 16.dp).height(52.dp),
                     border = BorderStroke(2.dp, gold)) { Text("ⓘ  How to use  ›", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
             }
             }
@@ -247,6 +264,16 @@ class GuardActivity : ComponentActivity() {
             }
             Spacer(Modifier.height(24.dp))
         }
+        if (idle) Box(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp), Alignment.TopEnd) {
+            IconButton({ settings = true }, Modifier.size(56.dp)) {
+                androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.settings_icon),
+                    "Settings", Modifier.size(38.dp))
+            }
+        }
+        if (settings && idle) AlertDialog(onDismissRequest = { settings = false }, title = { Text("Settings") },
+            containerColor = Color(0xFF12123A),
+            confirmButton = { TextButton({ settings = false }) { Text("Done") } },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) { Extras() } })
         if (help) AlertDialog(onDismissRequest = { help = false }, title = { Text("How to use") },
             confirmButton = { TextButton({ help = false }) { Text("OK") } },
             text = {
@@ -260,7 +287,7 @@ class GuardActivity : ComponentActivity() {
             })
         if (starting) {
             LaunchedEffect(Unit) {
-                startForegroundService(Intent(this@GuardActivity, GuardService::class.java))
+                startForegroundService(Intent(this@GuardActivity, GuardService::class.java).putExtra("start", true))
                 while (count > 0) { delay(1000); count-- }
                 starting = false
             }
